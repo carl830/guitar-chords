@@ -1,0 +1,1311 @@
+/* =====================================================================
+   ギター弾き語り練習帳 - js/editor.js
+   Modals:
+     - Reusable Modal & Confirm dialog
+     - Song Builder (chord button pad, key palette, rest/empty/cont,
+       2-beat split, section duplicate / transpose duplicate, stroke preset apply)
+     - Stroke Editor (8/16 beat toggle, brush palette, built-in & My Presets,
+       range apply, 2-bar alternating apply)
+     - 2-Pane Lyric Editor (1 char=1 beat, space=blank, /=half head,
+       auto bracket/punct grouping, bidirectional scroll sync, overflow sender,
+       unified clear — NO special Intro protection)
+     - Custom Chord Registrar / Song Override & Chord Dictionary Manager
+     - Measure Quick Detail Modal (touch-friendly for narrow iPhone screens)
+   ===================================================================== */
+window.GC = window.GC || {};
+
+(function () {
+  var u = window.GC.utils;
+  var store = window.GC.store;
+  var svg = window.GC.svg;
+
+  function $(id) { return document.getElementById(id); }
+
+  // ===== Toast =====
+  function toast(msg) {
+    var box = $("toast-container");
+    if (!box) return;
+    var el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = msg;
+    box.appendChild(el);
+    window.setTimeout(function () {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.25s";
+      window.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 260);
+    }, 2000);
+  }
+
+  // ===== Generic Modal =====
+  var onModalCloseCb = null;
+  function openModal(title, bodyHtmlOrEl, footerButtons, sizeClass, onClose) {
+    var bd = $("modal-backdrop");
+    var dlg = $("modal-dialog");
+    dlg.className = "modal-dialog " + (sizeClass || "");
+    $("modal-title").textContent = title || "";
+
+    var body = $("modal-body");
+    body.innerHTML = "";
+    if (typeof bodyHtmlOrEl === "string") body.innerHTML = bodyHtmlOrEl;
+    else if (bodyHtmlOrEl) body.appendChild(bodyHtmlOrEl);
+
+    var footer = $("modal-footer");
+    footer.innerHTML = "";
+    (footerButtons || []).forEach(function (b) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn " + (b.cls || "btn-outline btn-sm");
+      btn.textContent = b.label;
+      if (b.onClick) btn.addEventListener("click", b.onClick);
+      footer.appendChild(btn);
+    });
+
+    onModalCloseCb = onClose || null;
+    bd.hidden = false;
+  }
+
+  function closeModal() {
+    $("modal-backdrop").hidden = true;
+    $("modal-body").innerHTML = "";
+    $("modal-footer").innerHTML = "";
+    if (onModalCloseCb) {
+      var cb = onModalCloseCb;
+      onModalCloseCb = null;
+      cb();
+    }
+  }
+
+  // ===== Confirm Dialog =====
+  function confirmDialog(title, message, okLabel, okCls, extraEl) {
+    return new Promise(function (resolve) {
+      var bd = $("confirm-backdrop");
+      $("confirm-title").textContent = title || "確認";
+      $("confirm-message").textContent = message || "";
+      var extra = $("confirm-extra");
+      extra.innerHTML = "";
+      if (extraEl) extra.appendChild(extraEl);
+
+      var okBtn = $("btn-confirm-ok");
+      var cancelBtn = $("btn-confirm-cancel");
+      okBtn.textContent = okLabel || "OK";
+      okBtn.className = "btn btn-sm " + (okCls || "btn-primary");
+
+      function cleanup(result) {
+        bd.hidden = true;
+        okBtn.removeEventListener("click", onOk);
+        cancelBtn.removeEventListener("click", onCancel);
+        resolve(result);
+      }
+      function onOk() { cleanup(true); }
+      function onCancel() { cleanup(false); }
+      okBtn.addEventListener("click", onOk);
+      cancelBtn.addEventListener("click", onCancel);
+      bd.hidden = false;
+    });
+  }
+
+  function makeMeasure(chords, preset) {
+    var pat = (preset && preset.pattern) ? preset.pattern.slice() : ["D",".","D","U",".","U","D","U"];
+    return {
+      id: u.uid("m"),
+      chords: chords ? chords.slice() : [u.EMPTY],
+      stroke: pat,
+      lyrics: ["", "", "", "", "", "", "", ""]
+    };
+  }
+
+  function applyPresetToSection(sec, preset, twoBarAlt) {
+    if (!sec || !preset) return;
+    for (var i = 0; i < sec.measures.length; i++) {
+      if (twoBarAlt && preset.pattern2 && i % 2 === 1) {
+        sec.measures[i].stroke = preset.pattern2.slice();
+      } else {
+        sec.measures[i].stroke = preset.pattern.slice();
+      }
+    }
+  }
+
+  // =====================================================================
+  // 1. CHORD REGISTRAR / SONG OVERRIDE MODAL
+  // =====================================================================
+  function openChordModal(initialName, targetSong, onSaved) {
+    var normName = u.normalizeChordName(initialName || "");
+    var existing = normName ? store.resolveChord(normName, targetSong) : null;
+    var builtIn = normName && window.GC_DEFAULT_CHORDS ? window.GC_DEFAULT_CHORDS[normName] : null;
+
+    var draft = {
+      name: normName,
+      frets: (existing && Array.isArray(existing.frets)) ? existing.frets.slice() : [-1, 0, 0, 0, 0, 0],
+      baseFret: (existing && existing.baseFret) ? existing.baseFret : 1,
+      label: (existing && existing.label) ? existing.label : "",
+      barre: (existing && existing.barre) ? u.deepClone(existing.barre) : null,
+      saveTarget: targetSong ? "song" : "global"
+    };
+
+    var wrap = document.createElement("div");
+
+    function render() {
+      var altsHtml = "";
+      if (builtIn) {
+        var formList = [{ frets: builtIn.frets, baseFret: builtIn.baseFret || 1, barre: builtIn.barre || null, label: builtIn.label || "標準" }];
+        if (Array.isArray(builtIn.alts)) formList = formList.concat(builtIn.alts);
+        if (formList.length > 1) {
+          altsHtml = '<div style="margin-bottom:8px;"><div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">内蔵の別フォームから選ぶ：</div><div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+            formList.map(function (fl, idx) {
+              return '<button type="button" class="btn btn-outline btn-xs" data-alt-idx="' + idx + '">' + u.esc(fl.label || ("フォーム" + (idx + 1))) + '</button>';
+            }).join("") + '</div></div>';
+        }
+      }
+
+      var targetHtml = targetSong ? (
+        '<div class="field"><label>保存先</label>' +
+        '<select id="cr-target" class="select">' +
+        '<option value="song"' + (draft.saveTarget === "song" ? " selected" : "") + '>この曲だけ上書き（他の曲は変えない）</option>' +
+        '<option value="global"' + (draft.saveTarget === "global" ? " selected" : "") + '>全曲共通の辞書に登録・上書き</option>' +
+        '</select></div>'
+      ) : '';
+
+      var rowsHtml = "";
+      // row 0 = 1弦e (frets[5]) .. row 5 = 6弦E (frets[0])
+      for (var row = 0; row < 6; row++) {
+        var sIdx = 5 - row;
+        var sLabel = (row + 1) + "弦(" + svg.STRING_NAMES[row] + ")";
+        var fv = draft.frets[sIdx];
+        var oxTxt = fv === 0 ? "◯" : (fv === -1 ? "×" : "押");
+        var oxCls = fv === 0 ? "open" : (fv === -1 ? "mute" : "");
+        var fretBtns = "";
+        for (var c = 0; c < 4; c++) {
+          var absFret = draft.baseFret + c;
+          var isOn = fv === absFret;
+          fretBtns += '<button type="button" class="cr-fret-btn' + (isOn ? " on" : "") + '" data-sidx="' + sIdx + '" data-fret="' + absFret + '">' + absFret + '</button>';
+        }
+        rowsHtml += '<div class="cr-row">' +
+          '<div class="cr-string-lbl">' + sLabel + '</div>' +
+          '<button type="button" class="cr-ox-btn ' + oxCls + '" data-ox="' + sIdx + '">' + oxTxt + '</button>' +
+          fretBtns + '</div>';
+      }
+
+      var barreChecked = !!draft.barre;
+      var barreFret = barreChecked ? draft.barre.fret : draft.baseFret;
+      var barreFrom = barreChecked ? draft.barre.fromString : 6;
+      var barreTo = barreChecked ? draft.barre.toString : 1;
+
+      wrap.innerHTML =
+        '<div class="chord-reg-preview" id="cr-preview">' +
+          svg.renderChordSVG(draft.name || "?", draft, { showFretNums: true, showStringNames: true }) +
+        '</div>' +
+        altsHtml +
+        '<div class="form-grid">' +
+          '<div class="field"><label>コード名</label><input id="cr-name" class="input" value="' + u.esc(draft.name) + '" placeholder="例: B7 / Dadd9 / F#m"></div>' +
+          '<div class="field"><label>開始フレット</label><select id="cr-base" class="select">' +
+            [1,2,3,4,5,6,7,8,9,10].map(function (n) {
+              return '<option value="' + n + '"' + (draft.baseFret === n ? " selected" : "") + '>' + n + 'fr〜</option>';
+            }).join("") +
+          '</select></div>' +
+          '<div class="field"><label>メモ（任意）</label><input id="cr-label" class="input" value="' + u.esc(draft.label) + '" placeholder="例: 簡単形"></div>' +
+          targetHtml +
+        '</div>' +
+        '<div class="chord-reg-grid">' + rowsHtml + '</div>' +
+        '<div style="margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">' +
+          '<label style="display:flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="cr-barre-on"' + (barreChecked ? " checked" : "") + '> バレー（セーハ）を描画</label>' +
+          '<select id="cr-barre-fret" class="select select-sm">' +
+            [0,1,2,3].map(function (c) { var f = draft.baseFret + c; return '<option value="' + f + '"' + (barreFret === f ? " selected" : "") + '>' + f + 'fr</option>'; }).join("") +
+          '</select>' +
+          '<span>6弦側→</span>' +
+          '<select id="cr-barre-from" class="select select-sm">' + [6,5,4,3,2].map(function (s) { return '<option value="' + s + '"' + (barreFrom === s ? " selected" : "") + '>' + s + '弦</option>'; }).join("") + '</select>' +
+          '<span>〜</span>' +
+          '<select id="cr-barre-to" class="select select-sm">' + [5,4,3,2,1].map(function (s) { return '<option value="' + s + '"' + (barreTo === s ? " selected" : "") + '>' + s + '弦</option>'; }).join("") + '</select>' +
+        '</div>';
+
+      // Events
+      wrap.querySelector("#cr-name").addEventListener("input", function (e) {
+        draft.name = e.target.value.trim();
+        updatePreview();
+      });
+      wrap.querySelector("#cr-base").addEventListener("change", function (e) {
+        draft.baseFret = parseInt(e.target.value, 10) || 1;
+        if (draft.barre && (draft.barre.fret < draft.baseFret || draft.barre.fret > draft.baseFret + 3)) {
+          draft.barre.fret = draft.baseFret;
+        }
+        render();
+      });
+      wrap.querySelector("#cr-label").addEventListener("input", function (e) {
+        draft.label = e.target.value;
+      });
+      var tgtSel = wrap.querySelector("#cr-target");
+      if (tgtSel) {
+        tgtSel.addEventListener("change", function (e) { draft.saveTarget = e.target.value; });
+      }
+      wrap.querySelectorAll("[data-alt-idx]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var idx = parseInt(btn.getAttribute("data-alt-idx"), 10);
+          var fl = idx === 0 ? builtIn : builtIn.alts[idx - 1];
+          draft.frets = fl.frets.slice();
+          draft.baseFret = fl.baseFret || 1;
+          draft.barre = fl.barre ? u.deepClone(fl.barre) : null;
+          draft.label = fl.label || "";
+          render();
+        });
+      });
+      wrap.querySelectorAll("[data-ox]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var sIdx = parseInt(btn.getAttribute("data-ox"), 10);
+          draft.frets[sIdx] = draft.frets[sIdx] === 0 ? -1 : 0;
+          render();
+        });
+      });
+      wrap.querySelectorAll("[data-fret]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var sIdx = parseInt(btn.getAttribute("data-sidx"), 10);
+          var fret = parseInt(btn.getAttribute("data-fret"), 10);
+          draft.frets[sIdx] = draft.frets[sIdx] === fret ? -1 : fret;
+          render();
+        });
+      });
+      var bOn = wrap.querySelector("#cr-barre-on");
+      var bF = wrap.querySelector("#cr-barre-fret");
+      var bFrom = wrap.querySelector("#cr-barre-from");
+      var bTo = wrap.querySelector("#cr-barre-to");
+      function syncBarre() {
+        if (!bOn.checked) draft.barre = null;
+        else draft.barre = {
+          fret: parseInt(bF.value, 10) || draft.baseFret,
+          fromString: parseInt(bFrom.value, 10) || 6,
+          toString: parseInt(bTo.value, 10) || 1
+        };
+        updatePreview();
+      }
+      bOn.addEventListener("change", syncBarre);
+      bF.addEventListener("change", syncBarre);
+      bFrom.addEventListener("change", syncBarre);
+      bTo.addEventListener("change", syncBarre);
+    }
+
+    function updatePreview() {
+      var prev = wrap.querySelector("#cr-preview");
+      if (prev) prev.innerHTML = svg.renderChordSVG(draft.name || "?", draft, { showFretNums: true, showStringNames: true });
+    }
+
+    render();
+
+    var footer = [];
+    if (targetSong && targetSong.chordOverrides && targetSong.chordOverrides[normName]) {
+      footer.push({
+        label: "この曲の上書きを解除",
+        cls: "btn-danger-outline btn-sm",
+        onClick: function () {
+          store.deleteSongChordOverride(targetSong, normName);
+          closeModal();
+          toast(normName + " の上書きを解除しました");
+          if (onSaved) onSaved(normName);
+        }
+      });
+    }
+    footer.push({ label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal });
+    footer.push({
+      label: "保存する",
+      cls: "btn-primary btn-sm",
+      onClick: function () {
+        var name = u.normalizeChordName(draft.name);
+        if (!name || u.isSpecialChord(name)) { toast("コード名を入力してください"); return; }
+        var def = { frets: draft.frets.slice(), baseFret: draft.baseFret, label: draft.label.trim() };
+        if (draft.barre) def.barre = draft.barre;
+        store.saveCustomChord(name, def, draft.saveTarget === "song" ? targetSong : null);
+        closeModal();
+        toast(name + " を保存しました");
+        if (onSaved) onSaved(name);
+      }
+    });
+
+    openModal("コード押さえ方登録・編集", wrap, footer, "modal-md");
+  }
+
+  function openChordDictManager(onUpdated) {
+    var wrap = document.createElement("div");
+    function render() {
+      var cc = store.getCustomChords();
+      var names = Object.keys(cc).sort();
+      var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">' +
+        '<span style="font-size:12px;color:var(--text-muted);">自作・変更済みコード（' + names.length + '件）／標準辞書は' + Object.keys(window.GC_DEFAULT_CHORDS || {}).length + '件内蔵</span>' +
+        '<button type="button" class="btn btn-primary btn-xs" id="cd-add-new">＋ 新規コード登録</button>' +
+      '</div>';
+
+      if (!names.length) {
+        html += '<p style="font-size:12.5px;color:var(--text-muted);padding:12px;border:1px dashed var(--border);border-radius:6px;text-align:center;">まだカスタム登録されたコードはありません。既存コードを変更するとここに追加されます。</p>';
+      } else {
+        html += '<div class="dict-list">' + names.map(function (nm) {
+          return '<div class="dict-card">' +
+            svg.renderChordSVG(nm, cc[nm], { showFretNums: true }) +
+            '<div class="dict-card-actions">' +
+              '<button type="button" class="btn btn-outline btn-xs" data-cd-edit="' + u.esc(nm) + '">編集</button>' +
+              '<button type="button" class="btn btn-danger-outline btn-xs" data-cd-del="' + u.esc(nm) + '">削除</button>' +
+            '</div></div>';
+        }).join("") + '</div>';
+      }
+      wrap.innerHTML = html;
+
+      wrap.querySelector("#cd-add-new").addEventListener("click", function () {
+        openChordModal("", null, function () { openChordDictManager(onUpdated); });
+      });
+      wrap.querySelectorAll("[data-cd-edit]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var nm = btn.getAttribute("data-cd-edit");
+          openChordModal(nm, null, function () { openChordDictManager(onUpdated); });
+        });
+      });
+      wrap.querySelectorAll("[data-cd-del]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var nm = btn.getAttribute("data-cd-del");
+          confirmDialog("カスタムコード削除", nm + " をカスタム辞書から削除しますか？", "削除", "btn-danger").then(function (ok) {
+            if (!ok) return;
+            store.deleteCustomChord(nm);
+            if (onUpdated) onUpdated();
+            render();
+          });
+        });
+      });
+    }
+    render();
+    openModal("コード辞書管理", wrap, [{ label: "閉じる", cls: "btn-outline btn-sm", onClick: closeModal }], "modal-md");
+  }
+
+  // =====================================================================
+  // 2. SONG BUILDER / CODE BUTTON EDITOR MODAL
+  // =====================================================================
+  function openSongEditor(origSong, isNew, onSaved) {
+    var presetList = store.getStrokePresets();
+    var song = origSong ? u.deepClone(origSong) : {
+      schemaVersion: 1,
+      id: u.uid("song"),
+      title: "",
+      artist: "",
+      bpm: 100,
+      key: "G",
+      memo: "",
+      defaultStrokePresetId: "8beat_royal",
+      chordOverrides: {},
+      updatedAt: Date.now(),
+      lastPracticedAt: Date.now(),
+      sections: [
+        {
+          id: u.uid("sec"),
+          name: "Aメロ",
+          capo: 0,
+          bpm: null,
+          measures: [
+            makeMeasure([u.EMPTY], u.getPresetById("8beat_royal", presetList)),
+            makeMeasure([u.EMPTY], u.getPresetById("8beat_royal", presetList)),
+            makeMeasure([u.EMPTY], u.getPresetById("8beat_royal", presetList)),
+            makeMeasure([u.EMPTY], u.getPresetById("8beat_royal", presetList))
+          ]
+        }
+      ]
+    };
+
+    var activeSecIdx = 0;
+    var selMIdx = 0;
+    var selHIdx = 0;
+    var builderRoot = null;
+    var recentChords = [];
+    var wrap = document.createElement("div");
+
+    function collectSongChords() {
+      var seen = {};
+      var arr = [];
+      song.sections.forEach(function (sec) {
+        sec.measures.forEach(function (m) {
+          m.chords.forEach(function (c) {
+            if (!u.isSpecialChord(c) && !seen[c]) { seen[c] = true; arr.push(c); }
+          });
+        });
+      });
+      return arr;
+    }
+
+    function advanceSelection() {
+      var sec = song.sections[activeSecIdx];
+      var m = sec.measures[selMIdx];
+      if (m.chords.length === 2 && selHIdx === 0) {
+        selHIdx = 1;
+        return;
+      }
+      selHIdx = 0;
+      if (selMIdx + 1 < sec.measures.length) {
+        selMIdx++;
+      } else {
+        // Automatically append a new empty measure if user fills the last slot!
+        var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
+        sec.measures.push(makeMeasure([u.EMPTY], p));
+        selMIdx = sec.measures.length - 1;
+      }
+    }
+
+    function putChord(chordToken) {
+      var sec = song.sections[activeSecIdx];
+      var m = sec.measures[selMIdx];
+      if (!m) return;
+      m.chords[selHIdx] = chordToken;
+      if (!u.isSpecialChord(chordToken)) {
+        recentChords = [chordToken].concat(recentChords.filter(function (x) { return x !== chordToken; })).slice(0, 8);
+      }
+      advanceSelection();
+      render();
+    }
+
+    function render() {
+      var allPresets = store.getStrokePresets();
+      var sec = song.sections[activeSecIdx] || song.sections[0];
+      if (selMIdx >= sec.measures.length) selMIdx = Math.max(0, sec.measures.length - 1);
+      if (selHIdx >= sec.measures[selMIdx].chords.length) selHIdx = 0;
+
+      var keyPal = u.KEY_PALETTES[song.key] || u.KEY_PALETTES["G"];
+      var usedInSong = collectSongChords();
+      var extraQuick = recentChords.concat(usedInSong).filter(function (v, idx, arr) {
+        return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1;
+      }).slice(0, 8);
+
+      var presetOpts = allPresets.map(function (p) {
+        var tag = p.category === "マイプリセット" ? "★ " : (p.resolution === 16 ? "[16] " : "[8] ");
+        return '<option value="' + u.esc(p.id) + '">' + tag + u.esc(p.name) + '</option>';
+      }).join("");
+
+      var defPresetOpts = allPresets.map(function (p) {
+        var tag = p.resolution === 16 ? "[16] " : "[8] ";
+        return '<option value="' + u.esc(p.id) + '"' + (song.defaultStrokePresetId === p.id ? " selected" : "") + '>' + tag + u.esc(p.name) + '</option>';
+      }).join("");
+
+      var secTabs = song.sections.map(function (s, i) {
+        return '<button type="button" class="sec-tab-btn' + (i === activeSecIdx ? " active" : "") + '" data-sec-tab="' + i + '">' +
+          u.esc(s.name || ("Sec" + (i + 1))) + ' (' + s.measures.length + ')</button>';
+      }).join("") + '<button type="button" class="btn btn-outline btn-xs" id="sb-add-sec">＋ セクション</button>';
+
+      var gridHtml = sec.measures.map(function (m, mi) {
+        var slotsHtml = m.chords.map(function (c, hi) {
+          var isSel = (mi === selMIdx && hi === selHIdx);
+          var isSpec = u.isSpecialChord(c);
+          var missing = !isSpec && !store.resolveChord(c, song);
+          var cls = "b-slot" + (isSel ? " selected" : "") + (isSpec ? " is-special" : "") + (missing ? " is-missing" : "");
+          return '<button type="button" class="' + cls + '" data-b-m="' + mi + '" data-b-h="' + hi + '">' +
+            u.esc(u.displayChordName(c)) + (missing ? " ?" : "") + '</button>';
+        }).join("");
+        return '<div class="b-measure">' +
+          '<div class="b-measure-head"><span>' + (mi + 1) + '小節</span><span>' + (m.chords.length === 2 ? "2拍×2" : (m.stroke.length === 16 ? "16b" : "8b")) + '</span></div>' +
+          '<div class="b-slots">' + slotsHtml + '</div>' +
+        '</div>';
+      }).join("");
+
+      var missingChords = usedInSong.filter(function (c) { return !store.resolveChord(c, song); });
+      var missingBanner = missingChords.length ? (
+        '<div style="background:var(--danger-bg);color:var(--danger);padding:6px 8px;border-radius:6px;font-size:11.5px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
+        '<span>未登録コードがあります: <strong>' + missingChords.map(u.esc).join(", ") + '</strong></span>' +
+        '<button type="button" class="btn btn-danger btn-xs" id="sb-reg-missing">' + u.esc(missingChords[0]) + ' を登録</button></div>'
+      ) : "";
+
+      var quals = [
+        { q: "", lbl: "maj" }, { q: "m", lbl: "m" }, { q: "7", lbl: "7" },
+        { q: "maj7", lbl: "M7" }, { q: "m7", lbl: "m7" }, { q: "sus4", lbl: "sus4" },
+        { q: "add9", lbl: "add9" }, { q: "dim", lbl: "dim" }, { q: "m7b5", lbl: "m7b5" }
+      ];
+
+      wrap.innerHTML =
+        '<div class="form-grid">' +
+          '<div class="field"><label>曲名</label><input id="sb-title" class="input" value="' + u.esc(song.title) + '" placeholder="例: マリーゴールド"></div>' +
+          '<div class="field"><label>アーティスト</label><input id="sb-artist" class="input" value="' + u.esc(song.artist) + '" placeholder="例: あいみょん"></div>' +
+          '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" class="input" value="' + (song.bpm || 100) + '"></div>' +
+          '<div class="field"><label>キー（パレット切替）</label><select id="sb-key" class="select">' +
+            Object.keys(u.KEY_PALETTES).map(function (k) {
+              return '<option value="' + k + '"' + (song.key === k ? " selected" : "") + '>' + k + '</option>';
+            }).join("") +
+          '</select></div>' +
+          '<div class="field"><label>基本ストローク</label><select id="sb-def-stroke" class="select">' + defPresetOpts + '</select></div>' +
+        '</div>' +
+
+        '<div class="builder-sec-tabs">' + secTabs + '</div>' +
+
+        '<div class="sec-config-bar">' +
+          '<div class="field" style="flex:1;min-width:100px;"><label>セクション名</label><input id="sb-sec-name" class="input" value="' + u.esc(sec.name) + '"></div>' +
+          '<div class="field" style="width:94px;"><label>カポ</label><select id="sb-sec-capo" class="select">' +
+            [0,1,2,3,4,5,6,7,8,9,10,11,12].map(function (c) {
+              return '<option value="' + c + '"' + ((sec.capo || 0) === c ? " selected" : "") + '>' + (c === 0 ? "なし" : "Capo " + c) + '</option>';
+            }).join("") +
+          '</select></div>' +
+          '<div class="field" style="width:82px;"><label>BPM上書</label><input id="sb-sec-bpm" type="number" min="30" max="260" class="input" value="' + (sec.bpm || "") + '" placeholder="基本"></div>' +
+          '<div class="field" style="min-width:155px;"><label>このセクションにストローク適用</label><div style="display:flex;gap:3px;">' +
+            '<select id="sb-sec-preset" class="select select-sm" style="flex:1;">' + presetOpts + '</select>' +
+            '<button type="button" class="btn btn-outline btn-xs" id="sb-apply-sec-preset">適用</button>' +
+          '</div></div>' +
+          '<div style="display:flex;gap:3px;flex-wrap:wrap;width:100%;padding-top:4px;border-top:1px solid var(--border);">' +
+            '<button type="button" class="btn btn-ghost btn-xs" id="sb-sec-left">← 前へ</button>' +
+            '<button type="button" class="btn btn-ghost btn-xs" id="sb-sec-right">次へ →</button>' +
+            '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-dup">複製</button>' +
+            '<select id="sb-tr-semi" class="select select-sm" style="width:auto;padding:2px 4px;font-size:11px;">' +
+              [-2,-1,1,2,3,4,5,6].map(function (st) { return '<option value="' + st + '"' + (st === 2 ? " selected" : "") + '>' + (st > 0 ? "+" + st : st) + '半音</option>'; }).join("") +
+            '</select>' +
+            '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-tr-dup">移調複製</button>' +
+            '<button type="button" class="btn btn-danger-outline btn-xs" id="sb-sec-del">セクション削除</button>' +
+          '</div>' +
+        '</div>' +
+
+        missingBanner +
+        '<div class="builder-grid">' + gridHtml + '</div>' +
+
+        '<div class="chord-pad">' +
+          '<div class="pad-row">' +
+            '<span class="pad-row-label">キー ' + u.esc(song.key) + '</span>' +
+            keyPal.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
+          '</div>' +
+          (extraQuick.length ? (
+            '<div class="pad-row"><span class="pad-row-label">最近/使用中</span>' +
+            extraQuick.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
+            '</div>'
+          ) : "") +
+          '<div class="pad-row">' +
+            '<span class="pad-row-label">ルート</span>' +
+            u.NOTES.map(function (n) {
+              return '<button type="button" class="pad-btn' + (builderRoot === n ? " active" : "") + '" data-root="' + n + '">' + n + '</button>';
+            }).join("") +
+          '</div>' +
+          (builderRoot ? (
+            '<div class="pad-row">' +
+              '<span class="pad-row-label">' + builderRoot + ' の種類</span>' +
+              quals.map(function (q) {
+                return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(builderRoot + q.q) + '">' + u.esc(builderRoot + q.q) + '</button>';
+              }).join("") +
+            '</div>'
+          ) : "") +
+          '<div class="pad-row" style="border-top:1px solid var(--border);padding-top:6px;">' +
+            '<span class="pad-row-label">特殊/操作</span>' +
+            '<button type="button" class="pad-btn special" data-put-chord="' + u.REST + '">休 (N.C.)</button>' +
+            '<button type="button" class="pad-btn special" data-put-chord="' + u.EMPTY + '">空白</button>' +
+            '<button type="button" class="pad-btn special" data-put-chord="' + u.CONT + '">継続 (―)</button>' +
+            '<button type="button" class="pad-btn action" id="sb-toggle-split">' + (sec.measures[selMIdx].chords.length === 2 ? "1つに結合" : "2拍に分割") + '</button>' +
+            '<button type="button" class="pad-btn action" id="sb-back-slot">⌫ 戻る</button>' +
+            '<button type="button" class="pad-btn action" id="sb-ins-before">前に挿入</button>' +
+            '<button type="button" class="pad-btn action" id="sb-ins-after">後ろに挿入</button>' +
+            '<button type="button" class="pad-btn action" id="sb-dup-row">行(4小節)複製</button>' +
+            '<button type="button" class="pad-btn action" style="color:var(--danger);" id="sb-del-m">小節削除</button>' +
+          '</div>' +
+        '</div>';
+
+      // Bind metadata
+      wrap.querySelector("#sb-title").addEventListener("input", function (e) { song.title = e.target.value; });
+      wrap.querySelector("#sb-artist").addEventListener("input", function (e) { song.artist = e.target.value; });
+      wrap.querySelector("#sb-bpm").addEventListener("change", function (e) {
+        song.bpm = Math.min(260, Math.max(30, parseInt(e.target.value, 10) || 100));
+      });
+      wrap.querySelector("#sb-key").addEventListener("change", function (e) { song.key = e.target.value; render(); });
+      wrap.querySelector("#sb-def-stroke").addEventListener("change", function (e) { song.defaultStrokePresetId = e.target.value; });
+
+      // Section tabs
+      wrap.querySelectorAll("[data-sec-tab]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeSecIdx = parseInt(btn.getAttribute("data-sec-tab"), 10);
+          selMIdx = 0; selHIdx = 0;
+          render();
+        });
+      });
+      wrap.querySelector("#sb-add-sec").addEventListener("click", function () {
+        var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
+        var newSec = {
+          id: u.uid("sec"),
+          name: "新セクション",
+          capo: sec.capo || 0,
+          bpm: null,
+          measures: [makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p)]
+        };
+        song.sections.push(newSec);
+        activeSecIdx = song.sections.length - 1;
+        selMIdx = 0; selHIdx = 0;
+        render();
+      });
+
+      // Section config
+      wrap.querySelector("#sb-sec-name").addEventListener("input", function (e) {
+        sec.name = e.target.value;
+        var tab = wrap.querySelector('[data-sec-tab="' + activeSecIdx + '"]');
+        if (tab) tab.textContent = (sec.name || ("Sec" + (activeSecIdx + 1))) + " (" + sec.measures.length + ")";
+      });
+      wrap.querySelector("#sb-sec-capo").addEventListener("change", function (e) { sec.capo = parseInt(e.target.value, 10) || 0; });
+      wrap.querySelector("#sb-sec-bpm").addEventListener("change", function (e) {
+        var v = parseInt(e.target.value, 10);
+        sec.bpm = (v >= 30 && v <= 260) ? v : null;
+      });
+      wrap.querySelector("#sb-apply-sec-preset").addEventListener("click", function () {
+        var pid = wrap.querySelector("#sb-sec-preset").value;
+        var p = u.getPresetById(pid, store.getStrokePresets());
+        applyPresetToSection(sec, p, !!p.pattern2);
+        toast("「" + p.name + "」をセクションに適用しました");
+        render();
+      });
+
+      wrap.querySelector("#sb-sec-left").addEventListener("click", function () {
+        if (activeSecIdx <= 0) return;
+        var tmp = song.sections[activeSecIdx - 1];
+        song.sections[activeSecIdx - 1] = sec;
+        song.sections[activeSecIdx] = tmp;
+        activeSecIdx--;
+        render();
+      });
+      wrap.querySelector("#sb-sec-right").addEventListener("click", function () {
+        if (activeSecIdx >= song.sections.length - 1) return;
+        var tmp = song.sections[activeSecIdx + 1];
+        song.sections[activeSecIdx + 1] = sec;
+        song.sections[activeSecIdx] = tmp;
+        activeSecIdx++;
+        render();
+      });
+      wrap.querySelector("#sb-sec-dup").addEventListener("click", function () {
+        var copy = u.deepClone(sec);
+        copy.id = u.uid("sec");
+        copy.name = (sec.name || "セクション") + "（コピー）";
+        copy.measures.forEach(function (m) { m.id = u.uid("m"); });
+        song.sections.splice(activeSecIdx + 1, 0, copy);
+        activeSecIdx++;
+        render();
+      });
+      wrap.querySelector("#sb-sec-tr-dup").addEventListener("click", function () {
+        var semi = parseInt(wrap.querySelector("#sb-tr-semi").value, 10) || 0;
+        var copy = u.deepClone(sec);
+        copy.id = u.uid("sec");
+        copy.name = (sec.name || "セクション") + " (" + (semi > 0 ? "+" : "") + semi + ")";
+        copy.measures.forEach(function (m) {
+          m.id = u.uid("m");
+          m.chords = m.chords.map(function (c) { return u.transposeChord(c, semi); });
+        });
+        song.sections.splice(activeSecIdx + 1, 0, copy);
+        activeSecIdx++;
+        toast((semi > 0 ? "+" : "") + semi + "半音で複製しました");
+        render();
+      });
+      wrap.querySelector("#sb-sec-del").addEventListener("click", function () {
+        if (song.sections.length <= 1) { toast("最後の1セクションは削除できません"); return; }
+        confirmDialog("セクション削除", "「" + sec.name + "」を削除しますか？", "削除", "btn-danger").then(function (ok) {
+          if (!ok) return;
+          song.sections.splice(activeSecIdx, 1);
+          activeSecIdx = Math.max(0, activeSecIdx - 1);
+          selMIdx = 0; selHIdx = 0;
+          render();
+        });
+      });
+
+      // Missing chord button
+      var regBtn = wrap.querySelector("#sb-reg-missing");
+      if (regBtn) {
+        regBtn.addEventListener("click", function () {
+          openChordModal(missingChords[0], song, function () {
+            openSongEditor(song, isNew, onSaved);
+          });
+        });
+      }
+
+      // Measure grid slots
+      wrap.querySelectorAll("[data-b-m]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selMIdx = parseInt(btn.getAttribute("data-b-m"), 10);
+          selHIdx = parseInt(btn.getAttribute("data-b-h"), 10);
+          render();
+        });
+      });
+
+      // Chord buttons
+      wrap.querySelectorAll("[data-put-chord]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          putChord(btn.getAttribute("data-put-chord"));
+        });
+      });
+      wrap.querySelectorAll("[data-root]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var r = btn.getAttribute("data-root");
+          builderRoot = (builderRoot === r) ? null : r;
+          render();
+        });
+      });
+
+      // Special actions
+      wrap.querySelector("#sb-toggle-split").addEventListener("click", function () {
+        var m = sec.measures[selMIdx];
+        if (m.chords.length === 2) {
+          m.chords = [m.chords[0]];
+          selHIdx = 0;
+        } else {
+          m.chords = [m.chords[0], u.EMPTY];
+          selHIdx = 1;
+        }
+        render();
+      });
+      wrap.querySelector("#sb-back-slot").addEventListener("click", function () {
+        if (selHIdx === 1) { selHIdx = 0; }
+        else if (selMIdx > 0) {
+          selMIdx--;
+          selHIdx = sec.measures[selMIdx].chords.length - 1;
+        }
+        render();
+      });
+      wrap.querySelector("#sb-ins-before").addEventListener("click", function () {
+        var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
+        sec.measures.splice(selMIdx, 0, makeMeasure([u.EMPTY], p));
+        selHIdx = 0;
+        render();
+      });
+      wrap.querySelector("#sb-ins-after").addEventListener("click", function () {
+        var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
+        sec.measures.splice(selMIdx + 1, 0, makeMeasure([u.EMPTY], p));
+        selMIdx++;
+        selHIdx = 0;
+        render();
+      });
+      wrap.querySelector("#sb-dup-row").addEventListener("click", function () {
+        var rowStart = Math.floor(selMIdx / 4) * 4;
+        var rowSlice = sec.measures.slice(rowStart, rowStart + 4).map(function (mm) {
+          var c = u.deepClone(mm); c.id = u.uid("m"); return c;
+        });
+        Array.prototype.splice.apply(sec.measures, [rowStart + rowSlice.length, 0].concat(rowSlice));
+        toast(rowSlice.length + "小節を複製しました");
+        render();
+      });
+      wrap.querySelector("#sb-del-m").addEventListener("click", function () {
+        if (sec.measures.length <= 1) { toast("最後の1小節は削除できません"); return; }
+        sec.measures.splice(selMIdx, 1);
+        selMIdx = Math.max(0, Math.min(selMIdx, sec.measures.length - 1));
+        selHIdx = 0;
+        render();
+      });
+    }
+
+    render();
+
+    openModal(
+      isNew ? "新規曲を作成（コードボタン入力）" : "曲設定・コード編集",
+      wrap,
+      [
+        { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+        {
+          label: isNew ? "作成して開く" : "変更を保存",
+          cls: "btn-primary btn-sm",
+          onClick: function () {
+            if (!song.title.trim()) { song.title = "無題の曲"; }
+            if (!isNew && origSong) store.pushUndo(origSong);
+            store.upsertSong(song);
+            closeModal();
+            toast(isNew ? "曲を作成しました" : "保存しました");
+            if (onSaved) onSaved(song);
+          }
+        }
+      ],
+      "modal-xl"
+    );
+  }
+
+  // =====================================================================
+  // 3. STROKE EDITOR MODAL (8/16 beat, brushes, built-in & My Presets)
+  // =====================================================================
+  function openStrokeEditor(song, secIdx, mIdx, onSaved) {
+    var sec = song.sections[secIdx] || song.sections[0];
+    var meas = sec.measures[mIdx] || sec.measures[0];
+    var draft = meas.stroke.slice();
+    var brush = "D";
+    var range = "one";
+    var selectedPreset = null;
+    var wrap = document.createElement("div");
+
+    function render() {
+      var res = draft.length === 16 ? 16 : 8;
+      var allPresets = store.getStrokePresets();
+      var cats = ["伸ばし・4分", "8ビート", "16ビート", "マイプリセット"];
+
+      var brushHtml = u.STROKE_CYCLE.map(function (k) {
+        var info = u.STROKE_MAP[k];
+        return '<button type="button" class="brush-btn' + (brush === k ? " active" : "") + '" data-brush="' + k + '">' +
+          '<span style="font-size:15px;">' + info.sym + '</span><span style="font-size:11px;">' + info.label + '</span></button>';
+      }).join("");
+
+      var cellsHtml = draft.map(function (k, i) {
+        var info = u.STROKE_MAP[k] || u.STROKE_MAP["."];
+        var halfMark = (i === (res / 2));
+        var beatLabel = res === 16
+          ? (Math.floor(i / 4) + 1) + ["", "e", "&", "a"][i % 4]
+          : (Math.floor(i / 2) + 1) + (i % 2 === 0 ? "" : "&");
+        return '<div class="stroke-edit-cell' + (halfMark ? " half-mark" : "") + '" data-se-i="' + i + '">' +
+          '<span class="se-idx">' + beatLabel + '</span>' +
+          '<span class="se-sym ' + info.cls + '">' + info.sym + '</span></div>';
+      }).join("");
+
+      var presetsHtml = cats.map(function (cat) {
+        var list = allPresets.filter(function (p) { return p.category === cat; });
+        if (!list.length) return "";
+        return '<div style="margin-bottom:6px;"><div style="font-size:10.5px;font-weight:700;color:var(--text-muted);">' + cat + '</div>' +
+          '<div class="preset-list">' + list.map(function (p) {
+            return '<span style="display:inline-flex;align-items:center;gap:2px;">' +
+              '<button type="button" class="btn btn-outline btn-xs" data-pre-id="' + u.esc(p.id) + '">' + u.esc(p.name) + '</button>' +
+              (p.isCustom ? '<button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger);padding:2px 4px;" data-pre-del="' + u.esc(p.id) + '">×</button>' : '') +
+            '</span>';
+          }).join("") + '</div></div>';
+      }).join("");
+
+      var chordsLabel = meas.chords.map(u.displayChordName).join(" / ");
+      var altHint = (selectedPreset && selectedPreset.pattern2)
+        ? '<label style="font-size:11.5px;display:flex;align-items:center;gap:4px;margin-top:4px;color:var(--accent);font-weight:700;"><input type="checkbox" id="se-alt2" checked> セクション全体適用時に2小節交互（奇数/偶数）で反映</label>'
+        : '';
+
+      wrap.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+          '<div style="font-size:12.5px;font-weight:800;">' + u.esc(sec.name) + ' ' + (mIdx + 1) + '小節目（コード: ' + u.esc(chordsLabel) + '）</div>' +
+          '<div style="display:flex;gap:4px;">' +
+            '<button type="button" class="chip-btn' + (res === 8 ? " active" : "") + '" id="se-res-8">8マス (8ビート)</button>' +
+            '<button type="button" class="chip-btn' + (res === 16 ? " active" : "") + '" id="se-res-16">16マス (16ビート)</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="stroke-palette">' + brushHtml + '</div>' +
+        '<div class="stroke-edit-grid' + (res === 16 ? " res-16" : "") + '">' + cellsHtml + '</div>' +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">' +
+          '<input id="se-mypreset-name" class="input" style="max-width:190px;padding:4px 8px;font-size:12px;" placeholder="マイプリセット名">' +
+          '<button type="button" class="btn btn-outline btn-xs" id="se-save-preset">★ マイプリセット保存</button>' +
+          '<button type="button" class="btn btn-ghost btn-xs" id="se-reset-bar">8ビート王道に戻す</button>' +
+        '</div>' +
+        presetsHtml +
+        '<div style="margin-top:10px;padding:8px;background:var(--bg-subtle);border-radius:6px;">' +
+          '<div class="field"><label>反映範囲</label><select id="se-range" class="select">' +
+            '<option value="one"' + (range === "one" ? " selected" : "") + '>この小節のみ</option>' +
+            '<option value="sec_odd"' + (range === "sec_odd" ? " selected" : "") + '>このセクションの奇数小節</option>' +
+            '<option value="sec_even"' + (range === "sec_even" ? " selected" : "") + '>このセクションの偶数小節</option>' +
+            '<option value="sec_all"' + (range === "sec_all" ? " selected" : "") + '>このセクション全体</option>' +
+            '<option value="song_all"' + (range === "song_all" ? " selected" : "") + '>この曲全体（全セクション）</option>' +
+          '</select></div>' + altHint +
+        '</div>';
+
+      wrap.querySelector("#se-res-8").addEventListener("click", function () {
+        if (draft.length === 16) {
+          draft = [draft[0], draft[2], draft[4], draft[6], draft[8], draft[10], draft[12], draft[14]];
+          selectedPreset = null;
+          render();
+        }
+      });
+      wrap.querySelector("#se-res-16").addEventListener("click", function () {
+        if (draft.length === 8) {
+          var next = [];
+          draft.forEach(function (v) { next.push(v); next.push("."); });
+          draft = next;
+          selectedPreset = null;
+          render();
+        }
+      });
+      wrap.querySelectorAll("[data-brush]").forEach(function (btn) {
+        btn.addEventListener("click", function () { brush = btn.getAttribute("data-brush"); render(); });
+      });
+      wrap.querySelectorAll("[data-se-i]").forEach(function (cell) {
+        cell.addEventListener("click", function () {
+          var i = parseInt(cell.getAttribute("data-se-i"), 10);
+          draft[i] = brush;
+          selectedPreset = null;
+          render();
+        });
+      });
+      wrap.querySelectorAll("[data-pre-id]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var id = btn.getAttribute("data-pre-id");
+          var p = u.getPresetById(id, allPresets);
+          draft = p.pattern.slice();
+          selectedPreset = p;
+          toast("「" + p.name + "」を読み込みました");
+          render();
+        });
+      });
+      wrap.querySelectorAll("[data-pre-del]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var id = btn.getAttribute("data-pre-del");
+          store.deleteCustomPreset(id);
+          toast("マイプリセットを削除しました");
+          render();
+        });
+      });
+      wrap.querySelector("#se-save-preset").addEventListener("click", function () {
+        var nm = wrap.querySelector("#se-mypreset-name").value.trim();
+        if (!nm) { toast("プリセット名を入力してください"); return; }
+        store.addCustomPreset(nm, draft.length, draft);
+        toast("「" + nm + "」を保存しました");
+        render();
+      });
+      wrap.querySelector("#se-reset-bar").addEventListener("click", function () {
+        draft = ["D",".","D","U",".","U","D","U"];
+        selectedPreset = null;
+        render();
+      });
+      wrap.querySelector("#se-range").addEventListener("change", function (e) {
+        range = e.target.value;
+      });
+    }
+
+    render();
+
+    openModal("ストローク編集", wrap, [
+      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+      {
+        label: "適用する",
+        cls: "btn-primary btn-sm",
+        onClick: function () {
+          store.pushUndo(song);
+          var altChk = wrap.querySelector("#se-alt2");
+          var useAlt = !!(selectedPreset && selectedPreset.pattern2 && altChk && altChk.checked);
+          if (range === "one") {
+            meas.stroke = draft.slice();
+          } else if (range === "sec_odd") {
+            sec.measures.forEach(function (mm, i) { if (i % 2 === 0) mm.stroke = draft.slice(); });
+          } else if (range === "sec_even") {
+            sec.measures.forEach(function (mm, i) { if (i % 2 === 1) mm.stroke = draft.slice(); });
+          } else if (range === "sec_all") {
+            sec.measures.forEach(function (mm, i) {
+              mm.stroke = (useAlt && i % 2 === 1) ? selectedPreset.pattern2.slice() : draft.slice();
+            });
+          } else if (range === "song_all") {
+            song.sections.forEach(function (ss) {
+              ss.measures.forEach(function (mm, i) {
+                mm.stroke = (useAlt && i % 2 === 1) ? selectedPreset.pattern2.slice() : draft.slice();
+              });
+            });
+          }
+          store.upsertSong(song);
+          closeModal();
+          toast("ストロークを適用しました");
+          if (onSaved) onSaved();
+        }
+      }
+    ], "modal-md");
+  }
+
+  // =====================================================================
+  // 4. 2-PANE LYRIC EDITOR MODAL (ALL sections equal — no intro lock!)
+  // =====================================================================
+  function openLyricEditor(song, focusSecIdx, focusMIdx, onSaved) {
+    // Flatten measures into editable list
+    var items = [];
+    song.sections.forEach(function (sec, sIdx) {
+      sec.measures.forEach(function (m, mIdx) {
+        items.push({
+          key: sIdx + "_" + mIdx,
+          secIdx: sIdx,
+          mIdx: mIdx,
+          secName: sec.name,
+          measure: m,
+          raw: u.slotsToEditableText(m.lyrics)
+        });
+      });
+    });
+
+    var activeIdx = 0;
+    var activeSlot = 0;
+    if (typeof focusSecIdx === "number" && typeof focusMIdx === "number") {
+      for (var fi = 0; fi < items.length; fi++) {
+        if (items[fi].secIdx === focusSecIdx && items[fi].mIdx === focusMIdx) { activeIdx = fi; break; }
+      }
+    }
+
+    var wrap = document.createElement("div");
+    wrap.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px;color:var(--text-muted);">' +
+        '<span>ルール: <strong>1文字=1拍</strong> ／ <strong>スペース=1拍空白</strong> ／ <strong>/ = 後半頭(5マス目)</strong> ／ 「」""、。等は自動で1マス収納</span>' +
+        '<button type="button" class="btn btn-danger-outline btn-xs" id="le-clear-all">歌詞をすべてクリア</button>' +
+      '</div>' +
+      '<div class="lyric-editor-layout">' +
+        '<div class="lyric-left-pane" id="le-left"></div>' +
+        '<div class="lyric-right-pane" id="le-right"></div>' +
+      '</div>';
+
+    var leftPane = wrap.querySelector("#le-left");
+    var rightPane = wrap.querySelector("#le-right");
+
+    function buildBothPanes() {
+      leftPane.innerHTML = "";
+      rightPane.innerHTML = "";
+      var lastSecL = -1;
+      var lastSecR = -1;
+
+      items.forEach(function (it, idx) {
+        if (it.secIdx !== lastSecL) {
+          var hL = document.createElement("div");
+          hL.className = "lyric-sec-heading";
+          hL.textContent = it.secName;
+          leftPane.appendChild(hL);
+          lastSecL = it.secIdx;
+        }
+        if (it.secIdx !== lastSecR) {
+          var hR = document.createElement("div");
+          hR.className = "lyric-sec-heading";
+          hR.textContent = it.secName;
+          rightPane.appendChild(hR);
+          lastSecR = it.secIdx;
+        }
+
+        // Left input card
+        var lCard = document.createElement("div");
+        lCard.className = "lyric-row-input";
+        lCard.id = "lri_" + idx;
+        var chordLbl = it.measure.chords.map(u.displayChordName).join(" / ");
+        lCard.innerHTML =
+          '<div class="lri-head"><span class="lri-chord">' + (it.mIdx + 1) + '. ' + u.esc(chordLbl) + '</span>' +
+          '<span style="color:var(--text-light);">' + (it.measure.chords.length === 2 ? "分割(/)可" : "") + '</span></div>' +
+          '<input type="text" class="lri-input" data-idx="' + idx + '" value="' + u.esc(it.raw) + '" placeholder="そのまま入力…">' +
+          '<div class="lri-warn" id="lrw_' + idx + '" hidden></div>';
+        leftPane.appendChild(lCard);
+
+        // Right preview card
+        var rCard = document.createElement("div");
+        rCard.className = "lyric-preview-card";
+        rCard.id = "lpc_" + idx;
+        rightPane.appendChild(rCard);
+
+        var inp = lCard.querySelector("input");
+        inp.addEventListener("input", function () {
+          it.raw = inp.value;
+          var parsed = u.tokenizeLyrics(it.raw);
+          var pos = inp.selectionStart || 0;
+          activeIdx = idx;
+          activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
+          refreshItemPreview(idx, true);
+          highlightActive();
+        });
+        inp.addEventListener("focus", function () {
+          var parsed = u.tokenizeLyrics(it.raw);
+          var pos = inp.selectionStart || 0;
+          activeIdx = idx;
+          activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
+          refreshItemPreview(idx, false);
+          highlightActive(true);
+        });
+        inp.addEventListener("keyup", function () {
+          var parsed = u.tokenizeLyrics(it.raw);
+          var pos = inp.selectionStart || 0;
+          activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
+          highlightActive(true);
+        });
+        inp.addEventListener("click", function () {
+          var parsed = u.tokenizeLyrics(it.raw);
+          var pos = inp.selectionStart || 0;
+          activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
+          highlightActive(true);
+        });
+
+        refreshItemPreview(idx, false);
+      });
+    }
+
+    function refreshItemPreview(idx, scrollRight) {
+      var it = items[idx];
+      var parsed = u.tokenizeLyrics(it.raw);
+      var lCard = wrap.querySelector("#lri_" + idx);
+      var rCard = wrap.querySelector("#lpc_" + idx);
+      var warnEl = wrap.querySelector("#lrw_" + idx);
+      if (!rCard || !lCard) return;
+
+      lCard.classList.toggle("overflow", parsed.overflow);
+      rCard.classList.toggle("overflow", parsed.overflow);
+
+      if (parsed.overflow) {
+        var msg = parsed.firstHalfOverflow ? "前半4マス超過" : "8マス超過";
+        warnEl.hidden = false;
+        warnEl.innerHTML = '<span>⚠ ' + msg + '</span>' +
+          ((parsed.overflowText && idx + 1 < items.length)
+            ? '<button type="button" class="btn btn-danger btn-xs" data-send-next="' + idx + '">はみ出し分を次の小節へ送る</button>'
+            : '');
+        var sbtn = warnEl.querySelector("[data-send-next]");
+        if (sbtn) {
+          sbtn.addEventListener("click", function () {
+            var ov = parsed.overflowText;
+            var keep = it.raw.slice(0, it.raw.length - ov.length);
+            it.raw = keep;
+            items[idx + 1].raw = ov + (items[idx + 1].raw ? items[idx + 1].raw : "");
+            var inCur = lCard.querySelector("input");
+            var inNxt = wrap.querySelector('#lri_' + (idx + 1) + ' input');
+            if (inCur) inCur.value = it.raw;
+            if (inNxt) inNxt.value = items[idx + 1].raw;
+            refreshItemPreview(idx, false);
+            refreshItemPreview(idx + 1, false);
+            toast("次の小節へ送りました");
+          });
+        }
+      } else {
+        warnEl.hidden = true;
+        warnEl.innerHTML = "";
+      }
+
+      var chord1 = u.displayChordName(it.measure.chords[0]);
+      var chord2 = it.measure.chords.length === 2 ? u.displayChordName(it.measure.chords[1]) : "";
+      var stArr = it.measure.stroke || [];
+
+      var cellsHtml = "";
+      for (var c = 0; c < 8; c++) {
+        var strokeKey = stArr.length === 16 ? stArr[c * 2] : (stArr[c] || ".");
+        var sInfo = u.STROKE_MAP[strokeKey] || u.STROKE_MAP["."];
+        var txt = parsed.slots[c];
+        var isSp = parsed.isSpaceSlot[c];
+        var lCls = isSp ? "is-space" : u.lyricLenClass(txt);
+        var caretHere = (idx === activeIdx && c === activeSlot);
+        cellsHtml += '<div class="lpc-cell' + (c === 4 ? " half-start" : "") + (caretHere ? " caret-here" : "") + '" data-p-idx="' + idx + '" data-p-slot="' + c + '">' +
+          '<div class="lpc-stroke ' + sInfo.cls + '">' + sInfo.sym + '</div>' +
+          '<div class="lpc-lyric ' + lCls + '">' + (isSp ? "␣" : u.esc(txt)) + '</div>' +
+        '</div>';
+      }
+
+      rCard.innerHTML =
+        '<div class="lpc-head"><span style="font-weight:800;">' + (it.mIdx + 1) + '. ' + u.esc(chord1) + (chord2 ? " ｜ " + u.esc(chord2) : "") + '</span>' +
+        '<span style="color:var(--text-light);">' + (chord2 ? "後半は5マス目" : "") + '</span></div>' +
+        '<div class="lpc-grid">' + cellsHtml + '</div>';
+
+      rCard.querySelectorAll("[data-p-slot]").forEach(function (cell) {
+        cell.addEventListener("click", function () {
+          var ci = parseInt(cell.getAttribute("data-p-idx"), 10);
+          var sl = parseInt(cell.getAttribute("data-p-slot"), 10);
+          activeIdx = ci;
+          activeSlot = sl;
+          var inEl = wrap.querySelector('#lri_' + ci + ' input');
+          if (inEl) {
+            inEl.focus();
+            var pObj = u.tokenizeLyrics(items[ci].raw);
+            var targetPos = pObj.cellToRaw[sl] ? pObj.cellToRaw[sl].start : items[ci].raw.length;
+            try { inEl.setSelectionRange(targetPos, targetPos); } catch (e) {}
+          }
+          highlightActive(true);
+        });
+      });
+
+      if (scrollRight) {
+        try { rCard.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+      }
+    }
+
+    function highlightActive(doScroll) {
+      wrap.querySelectorAll(".lyric-row-input.active").forEach(function (el) { el.classList.remove("active"); });
+      wrap.querySelectorAll(".lyric-preview-card.active").forEach(function (el) { el.classList.remove("active"); });
+      wrap.querySelectorAll(".lpc-cell.caret-here").forEach(function (el) { el.classList.remove("caret-here"); });
+
+      var lEl = wrap.querySelector("#lri_" + activeIdx);
+      var rEl = wrap.querySelector("#lpc_" + activeIdx);
+      if (lEl) lEl.classList.add("active");
+      if (rEl) {
+        rEl.classList.add("active");
+        var cell = rEl.querySelector('[data-p-slot="' + activeSlot + '"]');
+        if (cell) cell.classList.add("caret-here");
+        if (doScroll) {
+          try { rEl.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+        }
+      }
+    }
+
+    wrap.querySelector("#le-clear-all").addEventListener("click", function () {
+      confirmDialog("歌詞をクリア", "この曲の全セクション（全" + items.length + "小節）の歌詞をすべて消去しますか？\n（保存後にUndoで戻せます）", "すべてクリア", "btn-danger").then(function (ok) {
+        if (!ok) return;
+        items.forEach(function (it) { it.raw = ""; });
+        buildBothPanes();
+        highlightActive(false);
+        toast("すべての入力欄をクリアしました");
+      });
+    });
+
+    buildBothPanes();
+    highlightActive(false);
+
+    openModal("歌詞入力＆ライブプレビュー", wrap, [
+      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+      {
+        label: "歌詞を保存",
+        cls: "btn-primary btn-sm",
+        onClick: function () {
+          store.pushUndo(song);
+          items.forEach(function (it) {
+            var parsed = u.tokenizeLyrics(it.raw);
+            it.measure.lyrics = parsed.slots.slice();
+          });
+          store.upsertSong(song);
+          closeModal();
+          toast("歌詞を保存しました");
+          if (onSaved) onSaved();
+        }
+      }
+    ], "modal-xl");
+
+    window.setTimeout(function () {
+      var targetInput = wrap.querySelector('#lri_' + activeIdx + ' input');
+      var targetPrev = wrap.querySelector('#lpc_' + activeIdx);
+      if (targetPrev) { try { targetPrev.scrollIntoView({ block: "center" }); } catch (e) {} }
+      if (targetInput && window.innerWidth > 720) targetInput.focus();
+    }, 60);
+  }
+
+  // =====================================================================
+  // 5. MEASURE QUICK DETAIL MODAL (ideal for small iPhone screens)
+  // =====================================================================
+  function openMeasureDetail(song, secIdx, mIdx, onChange, onPlayFromHere) {
+    var sec = song.sections[secIdx];
+    var meas = sec.measures[mIdx];
+    var wrap = document.createElement("div");
+
+    var chordHtml = meas.chords.map(function (c, hi) {
+      var def = store.resolveChord(c, song);
+      return '<div style="flex:1;min-width:110px;border:1px solid var(--border);border-radius:6px;padding:6px;text-align:center;">' +
+        svg.renderChordSVG(c, def, { showFretNums: true, showStringNames: true }) +
+        (!u.isSpecialChord(c) ? '<button type="button" class="btn btn-outline btn-xs" style="margin-top:4px;width:100%;" data-md-chord="' + u.esc(c) + '">押さえ方を変更</button>' : '') +
+      '</div>';
+    }).join("");
+
+    var st = meas.stroke || [];
+    var strokeRow = '<div class="stroke-edit-grid' + (st.length === 16 ? " res-16" : "") + '">' +
+      st.map(function (k, i) {
+        var inf = u.STROKE_MAP[k] || u.STROKE_MAP["."];
+        return '<div class="stroke-edit-cell" data-md-cycle="' + i + '"><span class="se-idx">' + (i + 1) + '</span><span class="se-sym ' + inf.cls + '">' + inf.sym + '</span></div>';
+      }).join("") + '</div>';
+
+    wrap.innerHTML =
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' + chordHtml + '</div>' +
+      '<div style="font-size:11px;color:var(--text-muted);font-weight:700;margin-top:4px;">ストローク（タップで切替）</div>' +
+      strokeRow +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' +
+        '<button type="button" class="btn btn-primary btn-xs" id="md-play-here">▶ この小節から追従</button>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="md-open-stroke">ストローク編集を開く</button>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="md-open-lyric">歌詞編集を開く</button>' +
+      '</div>';
+
+    wrap.querySelectorAll("[data-md-chord]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        openChordModal(btn.getAttribute("data-md-chord"), song, function () { if (onChange) onChange(); });
+      });
+    });
+    wrap.querySelectorAll("[data-md-cycle]").forEach(function (cell) {
+      cell.addEventListener("click", function () {
+        var idx = parseInt(cell.getAttribute("data-md-cycle"), 10);
+        store.pushUndo(song);
+        var cur = meas.stroke[idx];
+        var nxt = u.STROKE_CYCLE[(u.STROKE_CYCLE.indexOf(cur) + 1) % u.STROKE_CYCLE.length];
+        meas.stroke[idx] = nxt;
+        store.upsertSong(song);
+        if (onChange) onChange();
+        openMeasureDetail(song, secIdx, mIdx, onChange, onPlayFromHere);
+      });
+    });
+    wrap.querySelector("#md-play-here").addEventListener("click", function () {
+      closeModal();
+      if (onPlayFromHere) onPlayFromHere(secIdx, mIdx);
+    });
+    wrap.querySelector("#md-open-stroke").addEventListener("click", function () {
+      openStrokeEditor(song, secIdx, mIdx, onChange);
+    });
+    wrap.querySelector("#md-open-lyric").addEventListener("click", function () {
+      openLyricEditor(song, secIdx, mIdx, onChange);
+    });
+
+    openModal(sec.name + " " + (mIdx + 1) + "小節目", wrap, [
+      { label: "閉じる", cls: "btn-outline btn-sm", onClick: closeModal }
+    ], "modal-sm");
+  }
+
+  window.GC.editor = {
+    toast: toast,
+    openModal: openModal,
+    closeModal: closeModal,
+    confirmDialog: confirmDialog,
+    openChordModal: openChordModal,
+    openChordDictManager: openChordDictManager,
+    openSongEditor: openSongEditor,
+    openStrokeEditor: openStrokeEditor,
+    openLyricEditor: openLyricEditor,
+    openMeasureDetail: openMeasureDetail
+  };
+})();
