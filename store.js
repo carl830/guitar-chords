@@ -196,22 +196,55 @@ window.GC = window.GC || {};
     return null;
   }
 
+  function normalizePresetResolution(res, pat) {
+    if (Array.isArray(pat) && pat.length === 16) return 16;
+    return res === 16 ? 16 : 8;
+  }
+
   function getCustomPresets() { return customPresets; }
   function getStrokePresets() {
     return u.BUILTIN_STROKE_PRESETS.concat(customPresets);
   }
-  function addCustomPreset(name, resolution, pattern) {
+  function addCustomPreset(name, resolution, pattern, pattern2, resolution2) {
+    var cleanName = (name || "マイプリセット").trim() || "マイプリセット";
     var p = {
       id: u.uid("pre"),
-      name: (name || "マイプリセット").trim(),
+      name: cleanName,
       category: "マイプリセット",
-      resolution: resolution === 16 ? 16 : 8,
+      resolution: normalizePresetResolution(resolution, pattern),
       pattern: pattern.slice(),
       isCustom: true
     };
+    if (Array.isArray(pattern2) && (pattern2.length === 8 || pattern2.length === 16)) {
+      p.resolution2 = normalizePresetResolution(resolution2, pattern2);
+      p.pattern2 = pattern2.slice();
+    }
     customPresets.push(p);
     saveCustomPresets();
     return p;
+  }
+  function updateCustomPreset(id, name, resolution, pattern, pattern2, resolution2) {
+    var idx = -1;
+    for (var i = 0; i < customPresets.length; i++) {
+      if (customPresets[i].id === id) { idx = i; break; }
+    }
+    if (idx === -1) return null;
+    var cur = customPresets[idx];
+    var nextName = (name !== undefined && name !== null) ? String(name).trim() : cur.name;
+    cur.name = nextName || cur.name || "マイプリセット";
+    cur.category = "マイプリセット";
+    cur.resolution = normalizePresetResolution(resolution, pattern);
+    cur.pattern = pattern.slice();
+    cur.isCustom = true;
+    if (Array.isArray(pattern2) && (pattern2.length === 8 || pattern2.length === 16)) {
+      cur.resolution2 = normalizePresetResolution(resolution2, pattern2);
+      cur.pattern2 = pattern2.slice();
+    } else {
+      delete cur.pattern2;
+      delete cur.resolution2;
+    }
+    saveCustomPresets();
+    return cur;
   }
   function deleteCustomPreset(id) {
     customPresets = customPresets.filter(function (p) { return p.id !== id; });
@@ -307,8 +340,13 @@ window.GC = window.GC || {};
       });
       incomingPresets.forEach(function (pr) {
         if (!pr || !pr.id) return;
-        var exists = customPresets.some(function (x) { return x.id === pr.id; });
-        if (!exists) customPresets.push(u.deepClone(pr));
+        var pIdx = -1;
+        for (var j = 0; j < customPresets.length; j++) {
+          if (customPresets[j].id === pr.id) { pIdx = j; break; }
+        }
+        var clonedPr = u.deepClone(pr);
+        if (pIdx === -1) customPresets.push(clonedPr);
+        else customPresets[pIdx] = clonedPr;
       });
     }
 
@@ -361,6 +399,7 @@ window.GC = window.GC || {};
     getCustomPresets: getCustomPresets,
     getStrokePresets: getStrokePresets,
     addCustomPreset: addCustomPreset,
+    updateCustomPreset: updateCustomPreset,
     deleteCustomPreset: deleteCustomPreset,
     getSettings: getSettings,
     updateSettings: updateSettings,

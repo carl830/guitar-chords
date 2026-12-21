@@ -530,12 +530,14 @@ window.GC = window.GC || {};
 
       var presetOpts = allPresets.map(function (p) {
         var tag = p.category === "マイプリセット" ? "★ " : (p.resolution === 16 ? "[16] " : "[8] ");
-        return '<option value="' + u.esc(p.id) + '">' + tag + u.esc(p.name) + '</option>';
+        var altTag = (p.pattern2 && p.name.indexOf("2小節") === -1) ? " [2小節]" : "";
+        return '<option value="' + u.esc(p.id) + '">' + tag + u.esc(p.name) + altTag + '</option>';
       }).join("");
 
       var defPresetOpts = allPresets.map(function (p) {
-        var tag = p.resolution === 16 ? "[16] " : "[8] ";
-        return '<option value="' + u.esc(p.id) + '"' + (song.defaultStrokePresetId === p.id ? " selected" : "") + '>' + tag + u.esc(p.name) + '</option>';
+        var tag = p.category === "マイプリセット" ? "★ " : (p.resolution === 16 ? "[16] " : "[8] ");
+        var altTag = (p.pattern2 && p.name.indexOf("2小節") === -1) ? " [2小節]" : "";
+        return '<option value="' + u.esc(p.id) + '"' + (song.defaultStrokePresetId === p.id ? " selected" : "") + '>' + tag + u.esc(p.name) + altTag + '</option>';
       }).join("");
 
       var secTabs = song.sections.map(function (s, i) {
@@ -897,20 +899,57 @@ window.GC = window.GC || {};
   }
 
   // =====================================================================
-  // 3. STROKE EDITOR MODAL (8/16 beat, brushes, built-in & My Presets)
+  // 3. STROKE EDITOR MODAL (8/16 beat, 2-bar alternating, My Preset CRUD)
   // =====================================================================
   function openStrokeEditor(song, secIdx, mIdx, onSaved) {
     var sec = song.sections[secIdx] || song.sections[0];
     var meas = sec.measures[mIdx] || sec.measures[0];
     var draft = meas.stroke.slice();
+    var draft2 = null; // initialized when 2-bar mode enabled or 2-bar preset loaded
+    var twoBarEnabled = false;
+    var activeBar = 1; // 1 | 2
     var brush = "D";
     var range = "one";
-    var selectedPreset = null;
+    var useAltApply = true;
+    var editingPresetId = null; // tracks currently loaded custom preset for overwrite save
+    var presetNameDraft = "";
     var wrap = document.createElement("div");
 
+    function getActiveDraft() {
+      return (twoBarEnabled && activeBar === 2) ? draft2 : draft;
+    }
+
+    function setActiveDraft(arr) {
+      if (twoBarEnabled && activeBar === 2) draft2 = arr;
+      else draft = arr;
+    }
+
+    function findCustomPresetById(id) {
+      if (!id) return null;
+      var cps = store.getCustomPresets();
+      for (var i = 0; i < cps.length; i++) {
+        if (cps[i].id === id) return cps[i];
+      }
+      return null;
+    }
+
+    function findCustomPresetByName(name) {
+      var target = String(name || "").trim();
+      if (!target) return null;
+      var cps = store.getCustomPresets();
+      for (var i = 0; i < cps.length; i++) {
+        if ((cps[i].name || "").trim() === target) return cps[i];
+      }
+      return null;
+    }
+
     function render() {
-      var res = draft.length === 16 ? 16 : 8;
+      var curDraft = getActiveDraft();
+      var res = curDraft.length === 16 ? 16 : 8;
       var allPresets = store.getStrokePresets();
+      var editingPreset = findCustomPresetById(editingPresetId);
+      if (editingPresetId && !editingPreset) editingPresetId = null;
+
       var cats = ["伸ばし・4分", "8ビート", "16ビート", "マイプリセット"];
 
       var brushHtml = u.STROKE_CYCLE.map(function (k) {
@@ -919,7 +958,7 @@ window.GC = window.GC || {};
           '<span style="font-size:15px;">' + info.sym + '</span><span style="font-size:11px;">' + info.label + '</span></button>';
       }).join("");
 
-      var cellsHtml = draft.map(function (k, i) {
+      var cellsHtml = curDraft.map(function (k, i) {
         var info = u.STROKE_MAP[k] || u.STROKE_MAP["."];
         var halfMark = (i === (res / 2));
         var beatLabel = res === 16
@@ -930,109 +969,295 @@ window.GC = window.GC || {};
           '<span class="se-sym ' + info.cls + '">' + info.sym + '</span></div>';
       }).join("");
 
+      var barTabsHtml = twoBarEnabled ? (
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;padding:6px 8px;background:var(--bg-subtle);border-radius:6px;border:1px solid var(--border);">' +
+        '<button type="button" class="chip-btn' + (activeBar === 1 ? " active" : "") + '" id="se-tab-b1">1小節目 (' + draft.length + 'b)</button>' +
+        '<button type="button" class="chip-btn' + (activeBar === 2 ? " active" : "") + '" id="se-tab-b2">2小節目 (' + draft2.length + 'b)</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="se-copy-bar" style="margin-left:auto;">' + (activeBar === 1 ? "1→2にコピー" : "2→1にコピー") + '</button>' +
+        '</div>'
+      ) : "";
+
       var presetsHtml = cats.map(function (cat) {
         var list = allPresets.filter(function (p) { return p.category === cat; });
         if (!list.length) return "";
         return '<div style="margin-bottom:6px;"><div style="font-size:10.5px;font-weight:700;color:var(--text-muted);">' + cat + '</div>' +
           '<div class="preset-list">' + list.map(function (p) {
+            var isLoaded = !!(editingPreset && p.id === editingPreset.id);
+            var tag2 = (p.pattern2 && p.name.indexOf("2小節") === -1) ? " [2小節]" : "";
+            var btnStyle = isLoaded ? ' style="border-color:var(--accent);background:var(--accent-soft);color:var(--accent);"' : '';
             return '<span style="display:inline-flex;align-items:center;gap:2px;">' +
-              '<button type="button" class="btn btn-outline btn-xs" data-pre-id="' + u.esc(p.id) + '">' + u.esc(p.name) + '</button>' +
-              (p.isCustom ? '<button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger);padding:2px 4px;" data-pre-del="' + u.esc(p.id) + '">×</button>' : '') +
-            '</span>';
+              '<button type="button" class="btn btn-outline btn-xs"' + btnStyle + ' data-pre-id="' + u.esc(p.id) + '">' + u.esc(p.name) + tag2 + '</button>' +
+              (p.isCustom ? '<button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger);padding:2px 4px;" title="削除" data-pre-del="' + u.esc(p.id) + '">×</button>' : '') +
+              '</span>';
           }).join("") + '</div></div>';
       }).join("");
 
+      var editingBannerHtml = editingPreset ? (
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--accent);font-weight:700;margin-bottom:5px;">' +
+        '<span>編集中: ★ ' + u.esc(editingPreset.name) + (editingPreset.pattern2 ? " [2小節]" : "") + '</span>' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="se-clear-editing" style="padding:1px 6px;font-size:10.5px;">解除</button>' +
+        '</div>'
+      ) : "";
+
+      var saveBtnsHtml = editingPreset ? (
+        '<button type="button" class="btn btn-primary btn-xs" id="se-overwrite-preset">★ 上書き保存</button>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="se-save-preset">新規保存</button>'
+      ) : (
+        '<button type="button" class="btn btn-outline btn-xs" id="se-save-preset">★ マイプリセット保存</button>'
+      );
+
       var chordsLabel = meas.chords.map(u.displayChordName).join(" / ");
-      var altHint = (selectedPreset && selectedPreset.pattern2)
-        ? '<label style="font-size:11.5px;display:flex;align-items:center;gap:4px;margin-top:4px;color:var(--accent);font-weight:700;"><input type="checkbox" id="se-alt2" checked> セクション全体適用時に2小節交互（奇数/偶数）で反映</label>'
-        : '';
+      var altHint = "";
+      if (twoBarEnabled) {
+        if (range === "one") {
+          if (mIdx + 1 < sec.measures.length) {
+            altHint = '<label style="font-size:11.5px;display:flex;align-items:center;gap:4px;margin-top:6px;color:var(--accent);font-weight:700;"><input type="checkbox" id="se-alt2"' + (useAltApply ? " checked" : "") + '> 次の小節（' + (mIdx + 2) + '小節目）にも2小節目パターンを反映</label>';
+          } else {
+            altHint = '<div style="font-size:11px;margin-top:6px;color:var(--text-muted);">※ 最終小節のため、選択中タブ（' + activeBar + '小節目）のパターンのみ反映します</div>';
+          }
+        } else if (range === "sec_all") {
+          altHint = '<label style="font-size:11.5px;display:flex;align-items:center;gap:4px;margin-top:6px;color:var(--accent);font-weight:700;"><input type="checkbox" id="se-alt2"' + (useAltApply ? " checked" : "") + '> セクション全体で2小節交互（奇数=1 / 偶数=2）で反映</label>';
+        } else if (range === "song_all") {
+          altHint = '<label style="font-size:11.5px;display:flex;align-items:center;gap:4px;margin-top:6px;color:var(--accent);font-weight:700;"><input type="checkbox" id="se-alt2"' + (useAltApply ? " checked" : "") + '> 各セクション内で2小節交互（奇数=1 / 偶数=2）で反映</label>';
+        } else {
+          altHint = '<div style="font-size:11px;margin-top:6px;color:var(--text-muted);">※ 選択中タブ（' + activeBar + '小節目）のパターンを対象小節に適用します</div>';
+        }
+      }
 
       wrap.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
-          '<div style="font-size:12.5px;font-weight:800;">' + u.esc(sec.name) + ' ' + (mIdx + 1) + '小節目（コード: ' + u.esc(chordsLabel) + '）</div>' +
-          '<div style="display:flex;gap:4px;">' +
-            '<button type="button" class="chip-btn' + (res === 8 ? " active" : "") + '" id="se-res-8">8マス (8ビート)</button>' +
-            '<button type="button" class="chip-btn' + (res === 16 ? " active" : "") + '" id="se-res-16">16マス (16ビート)</button>' +
-          '</div>' +
+        '<div style="font-size:12.5px;font-weight:800;">' + u.esc(sec.name) + ' ' + (mIdx + 1) + '小節目（コード: ' + u.esc(chordsLabel) + '）</div>' +
+        '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">' +
+        '<button type="button" class="chip-btn' + (twoBarEnabled ? " active" : "") + '" id="se-toggle-2bar">2小節交互</button>' +
+        '<button type="button" class="chip-btn' + (res === 8 ? " active" : "") + '" id="se-res-8">8マス</button>' +
+        '<button type="button" class="chip-btn' + (res === 16 ? " active" : "") + '" id="se-res-16">16マス</button>' +
         '</div>' +
+        '</div>' +
+        barTabsHtml +
         '<div class="stroke-palette">' + brushHtml + '</div>' +
         '<div class="stroke-edit-grid' + (res === 16 ? " res-16" : "") + '">' + cellsHtml + '</div>' +
-        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">' +
-          '<input id="se-mypreset-name" class="input" style="max-width:190px;padding:4px 8px;font-size:12px;" placeholder="マイプリセット名">' +
-          '<button type="button" class="btn btn-outline btn-xs" id="se-save-preset">★ マイプリセット保存</button>' +
-          '<button type="button" class="btn btn-ghost btn-xs" id="se-reset-bar">8ビート王道に戻す</button>' +
+        '<div style="margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">' +
+        editingBannerHtml +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
+        '<input id="se-mypreset-name" class="input" style="max-width:190px;padding:4px 8px;font-size:12px;" value="' + u.esc(presetNameDraft) + '" placeholder="マイプリセット名">' +
+        saveBtnsHtml +
+        '<button type="button" class="btn btn-ghost btn-xs" id="se-reset-bar">' + (twoBarEnabled ? (activeBar + "小節目を王道に戻す") : "8ビート王道に戻す") + '</button>' +
+        '</div>' +
         '</div>' +
         presetsHtml +
         '<div style="margin-top:10px;padding:8px;background:var(--bg-subtle);border-radius:6px;">' +
-          '<div class="field"><label>反映範囲</label><select id="se-range" class="select">' +
-            '<option value="one"' + (range === "one" ? " selected" : "") + '>この小節のみ</option>' +
-            '<option value="sec_odd"' + (range === "sec_odd" ? " selected" : "") + '>このセクションの奇数小節</option>' +
-            '<option value="sec_even"' + (range === "sec_even" ? " selected" : "") + '>このセクションの偶数小節</option>' +
-            '<option value="sec_all"' + (range === "sec_all" ? " selected" : "") + '>このセクション全体</option>' +
-            '<option value="song_all"' + (range === "song_all" ? " selected" : "") + '>この曲全体（全セクション）</option>' +
-          '</select></div>' + altHint +
+        '<div class="field"><label>反映範囲</label><select id="se-range" class="select">' +
+        '<option value="one"' + (range === "one" ? " selected" : "") + '>この小節のみ' + (twoBarEnabled && mIdx + 1 < sec.measures.length ? "（＋次の小節）" : "") + '</option>' +
+        '<option value="sec_odd"' + (range === "sec_odd" ? " selected" : "") + '>このセクションの奇数小節</option>' +
+        '<option value="sec_even"' + (range === "sec_even" ? " selected" : "") + '>このセクションの偶数小節</option>' +
+        '<option value="sec_all"' + (range === "sec_all" ? " selected" : "") + '>このセクション全体</option>' +
+        '<option value="song_all"' + (range === "song_all" ? " selected" : "") + '>この曲全体（全セクション）</option>' +
+        '</select></div>' + altHint +
         '</div>';
 
+      // Bind name input without re-rendering (keeps IME composition intact)
+      var nameInp = wrap.querySelector("#se-mypreset-name");
+      nameInp.addEventListener("input", function (e) {
+        presetNameDraft = e.target.value;
+      });
+
+      // 2-bar mode toggle & tabs
+      wrap.querySelector("#se-toggle-2bar").addEventListener("click", function () {
+        twoBarEnabled = !twoBarEnabled;
+        if (twoBarEnabled && !draft2) {
+          draft2 = draft.slice();
+        }
+        if (!twoBarEnabled) activeBar = 1;
+        render();
+      });
+      var tabB1 = wrap.querySelector("#se-tab-b1");
+      if (tabB1) tabB1.addEventListener("click", function () { activeBar = 1; render(); });
+      var tabB2 = wrap.querySelector("#se-tab-b2");
+      if (tabB2) tabB2.addEventListener("click", function () { activeBar = 2; render(); });
+      var copyBtn = wrap.querySelector("#se-copy-bar");
+      if (copyBtn) copyBtn.addEventListener("click", function () {
+        if (activeBar === 1) {
+          draft2 = draft.slice();
+          toast("1小節目のパターンを2小節目にコピーしました");
+        } else {
+          draft = draft2.slice();
+          toast("2小節目のパターンを1小節目にコピーしました");
+        }
+        render();
+      });
+
+      // Resolution toggles (per active bar)
       wrap.querySelector("#se-res-8").addEventListener("click", function () {
-        if (draft.length === 16) {
-          draft = [draft[0], draft[2], draft[4], draft[6], draft[8], draft[10], draft[12], draft[14]];
-          selectedPreset = null;
+        var arr = getActiveDraft();
+        if (arr.length === 16) {
+          setActiveDraft([arr[0], arr[2], arr[4], arr[6], arr[8], arr[10], arr[12], arr[14]]);
           render();
         }
       });
       wrap.querySelector("#se-res-16").addEventListener("click", function () {
-        if (draft.length === 8) {
+        var arr = getActiveDraft();
+        if (arr.length === 8) {
           var next = [];
-          draft.forEach(function (v) { next.push(v); next.push("."); });
-          draft = next;
-          selectedPreset = null;
+          arr.forEach(function (v) { next.push(v); next.push("."); });
+          setActiveDraft(next);
           render();
         }
       });
+
+      // Brushes & cells
       wrap.querySelectorAll("[data-brush]").forEach(function (btn) {
         btn.addEventListener("click", function () { brush = btn.getAttribute("data-brush"); render(); });
       });
       wrap.querySelectorAll("[data-se-i]").forEach(function (cell) {
         cell.addEventListener("click", function () {
           var i = parseInt(cell.getAttribute("data-se-i"), 10);
-          draft[i] = brush;
-          selectedPreset = null;
+          getActiveDraft()[i] = brush;
           render();
         });
       });
+
+      // Preset load
       wrap.querySelectorAll("[data-pre-id]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var id = btn.getAttribute("data-pre-id");
           var p = u.getPresetById(id, allPresets);
           draft = p.pattern.slice();
-          selectedPreset = p;
+          if (Array.isArray(p.pattern2) && (p.pattern2.length === 8 || p.pattern2.length === 16)) {
+            draft2 = p.pattern2.slice();
+            twoBarEnabled = true;
+            useAltApply = true;
+          } else {
+            twoBarEnabled = false;
+          }
+          activeBar = 1;
+          if (p.isCustom) {
+            editingPresetId = p.id;
+            presetNameDraft = p.name;
+          } else {
+            if (editingPresetId) presetNameDraft = "";
+            editingPresetId = null;
+          }
           toast("「" + p.name + "」を読み込みました");
           render();
         });
       });
+
+      // Preset delete
       wrap.querySelectorAll("[data-pre-del]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var id = btn.getAttribute("data-pre-del");
-          store.deleteCustomPreset(id);
-          toast("マイプリセットを削除しました");
-          render();
+          var target = findCustomPresetById(id);
+          if (!target) return;
+          confirmDialog("マイプリセット削除", "「" + target.name + "」を削除しますか？", "削除", "btn-danger").then(function (ok) {
+            if (!ok) return;
+            store.deleteCustomPreset(id);
+            if (editingPresetId === id) {
+              editingPresetId = null;
+              presetNameDraft = "";
+            }
+            toast("マイプリセットを削除しました");
+            render();
+          });
         });
       });
+
+      // Detach editing preset
+      var clearEditBtn = wrap.querySelector("#se-clear-editing");
+      if (clearEditBtn) {
+        clearEditBtn.addEventListener("click", function () {
+          editingPresetId = null;
+          presetNameDraft = "";
+          render();
+        });
+      }
+
+      // Overwrite existing My Preset
+      var overwriteBtn = wrap.querySelector("#se-overwrite-preset");
+      if (overwriteBtn) {
+        overwriteBtn.addEventListener("click", function () {
+          var target = findCustomPresetById(editingPresetId);
+          if (!target) {
+            editingPresetId = null;
+            render();
+            return;
+          }
+          var nm = (wrap.querySelector("#se-mypreset-name").value || "").trim();
+          if (!nm) {
+            toast("プリセット名を入力してください");
+            wrap.querySelector("#se-mypreset-name").focus();
+            return;
+          }
+          var msg = (target.name !== nm)
+            ? ("「" + target.name + "」を「" + nm + "」に変更して、現在のパターンで上書き保存しますか？")
+            : ("「" + target.name + "」を現在のパターンで上書き保存しますか？");
+          confirmDialog("マイプリセット上書き保存", msg, "上書き保存", "btn-primary").then(function (ok) {
+            if (!ok) return;
+            var pat2 = twoBarEnabled ? draft2 : null;
+            var res2 = twoBarEnabled ? draft2.length : null;
+            var updated = store.updateCustomPreset(target.id, nm, draft.length, draft, pat2, res2);
+            if (updated) {
+              editingPresetId = updated.id;
+              presetNameDraft = updated.name;
+              toast("「" + updated.name + "」を上書き保存しました");
+            }
+            render();
+          });
+        });
+      }
+
+      // Save as new My Preset (with duplicate name overwrite confirm)
       wrap.querySelector("#se-save-preset").addEventListener("click", function () {
-        var nm = wrap.querySelector("#se-mypreset-name").value.trim();
-        if (!nm) { toast("プリセット名を入力してください"); return; }
-        store.addCustomPreset(nm, draft.length, draft);
-        toast("「" + nm + "」を保存しました");
+        var nm = (wrap.querySelector("#se-mypreset-name").value || "").trim();
+        if (!nm) {
+          toast("プリセット名を入力してください");
+          wrap.querySelector("#se-mypreset-name").focus();
+          return;
+        }
+        var pat2 = twoBarEnabled ? draft2 : null;
+        var res2 = twoBarEnabled ? draft2.length : null;
+        var dup = findCustomPresetByName(nm);
+        if (dup) {
+          confirmDialog(
+            "同名プリセットの上書き確認",
+            "同じ名前のマイプリセット「" + dup.name + "」がすでにあります。\n現在のパターンで上書き保存しますか？",
+            "上書き保存",
+            "btn-primary"
+          ).then(function (ok) {
+            if (!ok) return;
+            var updated = store.updateCustomPreset(dup.id, nm, draft.length, draft, pat2, res2);
+            if (updated) {
+              editingPresetId = updated.id;
+              presetNameDraft = updated.name;
+              toast("「" + updated.name + "」を上書き保存しました");
+            }
+            render();
+          });
+          return;
+        }
+        var created = store.addCustomPreset(nm, draft.length, draft, pat2, res2);
+        editingPresetId = created.id;
+        presetNameDraft = created.name;
+        toast("「" + created.name + "」を保存しました");
         render();
       });
+
+      // Reset active bar to 8beat royal
       wrap.querySelector("#se-reset-bar").addEventListener("click", function () {
-        draft = ["D",".","D","U",".","U","D","U"];
-        selectedPreset = null;
+        setActiveDraft(["D",".","D","U",".","U","D","U"]);
         render();
       });
+
+      // Range & alt checkbox
       wrap.querySelector("#se-range").addEventListener("change", function (e) {
         range = e.target.value;
+        render();
       });
+      var altChkEl = wrap.querySelector("#se-alt2");
+      if (altChkEl) {
+        altChkEl.addEventListener("change", function (e) {
+          useAltApply = e.target.checked;
+        });
+      }
     }
 
     render();
@@ -1045,21 +1270,28 @@ window.GC = window.GC || {};
         onClick: function () {
           store.pushUndo(song);
           var altChk = wrap.querySelector("#se-alt2");
-          var useAlt = !!(selectedPreset && selectedPreset.pattern2 && altChk && altChk.checked);
+          var doAlt = !!(twoBarEnabled && draft2 && altChk && altChk.checked);
+          var activePat = getActiveDraft();
+
           if (range === "one") {
-            meas.stroke = draft.slice();
+            if (doAlt && mIdx + 1 < sec.measures.length) {
+              meas.stroke = draft.slice();
+              sec.measures[mIdx + 1].stroke = draft2.slice();
+            } else {
+              meas.stroke = activePat.slice();
+            }
           } else if (range === "sec_odd") {
-            sec.measures.forEach(function (mm, i) { if (i % 2 === 0) mm.stroke = draft.slice(); });
+            sec.measures.forEach(function (mm, i) { if (i % 2 === 0) mm.stroke = activePat.slice(); });
           } else if (range === "sec_even") {
-            sec.measures.forEach(function (mm, i) { if (i % 2 === 1) mm.stroke = draft.slice(); });
+            sec.measures.forEach(function (mm, i) { if (i % 2 === 1) mm.stroke = activePat.slice(); });
           } else if (range === "sec_all") {
             sec.measures.forEach(function (mm, i) {
-              mm.stroke = (useAlt && i % 2 === 1) ? selectedPreset.pattern2.slice() : draft.slice();
+              mm.stroke = (doAlt && i % 2 === 1) ? draft2.slice() : draft.slice();
             });
           } else if (range === "song_all") {
             song.sections.forEach(function (ss) {
               ss.measures.forEach(function (mm, i) {
-                mm.stroke = (useAlt && i % 2 === 1) ? selectedPreset.pattern2.slice() : draft.slice();
+                mm.stroke = (doAlt && i % 2 === 1) ? draft2.slice() : draft.slice();
               });
             });
           }

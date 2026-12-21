@@ -56,25 +56,13 @@ window.GC = window.GC || {};
 
   var BUILTIN_STROKE_PRESETS = [
     { id: "whole", name: "全音符（白玉）", category: "伸ばし・4分", resolution: 8, pattern: ["D","-","-","-","-","-","-","-"] },
-    { id: "half", name: "2分音符（1・3拍）", category: "伸ばし・4分", resolution: 8, pattern: ["D","-","-","-","D","-","-","-"] },
     { id: "quarter", name: "4分刻み", category: "伸ばし・4分", resolution: 8, pattern: ["D","-","D","-","D","-","D","-"] },
     { id: "rest_all", name: "休み（カウントのみ）", category: "伸ばし・4分", resolution: 8, pattern: ["_","_","_","_","_","_","_","_"] },
 
     { id: "8beat_royal", name: "8ビート 王道", category: "8ビート", resolution: 8, pattern: ["D",".","D","U",".","U","D","U"] },
     { id: "8beat_all", name: "8ビート 基本(オール8分)", category: "8ビート", resolution: 8, pattern: ["D","U","D","U","D","U","D","U"] },
-    { id: "darling_2bar", name: "ダーリン型（2小節交互）", category: "8ビート", resolution: 8, pattern: ["D",".","D",".","D",".","D","U"], pattern2: ["D","U","D",".","D",".","D","U"] },
-    { id: "8beat_q8", name: "4分＋8分（1・3拍が4分）", category: "8ビート", resolution: 8, pattern: ["D",".","D","U","D",".","D","U"] },
-    { id: "8beat_tie3", name: "オール8分＋3拍タイ", category: "8ビート", resolution: 8, pattern: ["D","U","D","U",".","U","D","U"] },
-    { id: "8beat_chop", name: "8ビート チャッ入り", category: "8ビート", resolution: 8, pattern: ["D",".","X","U",".","U","X","U"] },
-    { id: "8beat_back", name: "8ビート 裏拍強調", category: "8ビート", resolution: 8, pattern: ["D","U",".","U","D","U",".","U"] },
 
-    { id: "16beat_royal", name: "16ビート 王道", category: "16ビート", resolution: 16, pattern: ["D",".","D","U",".","U","D","U",".","U","D","U","D",".","D","U"] },
-    { id: "16beat_simple", name: "16ビート シンプル", category: "16ビート", resolution: 16, pattern: ["D",".",".",".","D",".","D","U",".","U","D",".","D",".","D","U"] },
-    { id: "16beat_8plus16", name: "8分＋16分定番", category: "16ビート", resolution: 16, pattern: ["D",".","D",".","D",".","D","U","D",".","D",".","D",".","D","U"] },
-    { id: "16beat_tatatan", name: "16ビート 3拍目タタタン", category: "16ビート", resolution: 16, pattern: ["D",".","D",".","D",".","D","U","D","U","D",".","D",".","D","U"] },
-    { id: "16beat_tie", name: "16ビート タイ入り", category: "16ビート", resolution: 16, pattern: ["D",".","D",".","D",".","D","U",".","U","D",".","D",".","D","U"] },
-    { id: "16beat_chop", name: "16ビート チャッ入り", category: "16ビート", resolution: 16, pattern: ["D",".","X","U",".","U","X","U",".","U","X","U","D",".","X","U"] },
-    { id: "16beat_all", name: "16ビート 基本(オール16分)", category: "16ビート", resolution: 16, pattern: ["D","U","D","U","D","U","D","U","D","U","D","U","D","U","D","U"] }
+    { id: "16beat_royal", name: "16ビート 王道", category: "16ビート", resolution: 16, pattern: ["D",".","D","U",".","U","D","U",".","U","D","U","D",".","D","U"] }
   ];
 
   function uid(prefix) {
@@ -167,7 +155,10 @@ window.GC = window.GC || {};
     for (var i = 0; i < list.length; i++) {
       if (list[i].id === id) return list[i];
     }
-    return BUILTIN_STROKE_PRESETS[4]; // 8beat_royal fallback
+    for (var j = 0; j < BUILTIN_STROKE_PRESETS.length; j++) {
+      if (BUILTIN_STROKE_PRESETS[j].id === "8beat_royal") return BUILTIN_STROKE_PRESETS[j];
+    }
+    return BUILTIN_STROKE_PRESETS[0];
   }
 
   // ===== Lyric Tokenizer =====
