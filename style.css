@@ -84,7 +84,7 @@ html, body {
   font-size: 14px;
   line-height: 1.4;
   -webkit-text-size-adjust: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 button, input, select, textarea {
@@ -455,17 +455,20 @@ html[data-layout="iphone"] {
 
 /* ================= PRACTICE VIEW ================= */
 .practice-header {
+  position: -webkit-sticky;
   position: sticky;
   top: 0;
   z-index: 30;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.06);
   padding: calc(var(--header-pad-y) + var(--safe-top)) calc(10px + var(--safe-right)) var(--header-pad-y) calc(10px + var(--safe-left));
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 .ph-left {
   display: flex;
@@ -635,7 +638,7 @@ html[data-layout="iphone"] {
 
 .section-block {
   margin-bottom: 18px;
-  scroll-margin-top: 100px;
+  scroll-margin-top: calc(76px + var(--safe-top));
 }
 .section-header {
   display: flex;
@@ -678,7 +681,7 @@ html[data-layout="iphone"] {
   border-radius: var(--radius-md);
   padding: 2px;
   transition: border-color 0.2s, background 0.2s;
-  scroll-margin-top: 90px;
+  scroll-margin-top: calc(70px + var(--safe-top));
 }
 .phrase-block.upcoming-block {
   border-color: var(--next-highlight);

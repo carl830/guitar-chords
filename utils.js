@@ -62,7 +62,7 @@ window.GC = window.GC || {};
     { id: "8beat_royal", name: "8ビート", category: "8ビート", resolution: 8, pattern: ["D",".","D","U",".","U","D","U"] },
     { id: "8beat_all", name: "8ビート 基本(オール8分)", category: "8ビート", resolution: 8, pattern: ["D","U","D","U","D","U","D","U"] },
 
-    { id: "16beat_royal", name: "16ビート", category: "16ビート", resolution: 16, pattern: ["D",".","D","U",".","U","D","U",".","U","D","U","D",".","D","U"] }
+    { id: "16beat_royal", name: "16ビート", category: "16ビート", resolution: 16, pattern: ["D",".","D",".","D",".","D","U","D","U","D",".","D",".","D","U"] }
   ];
 
   function uid(prefix) {
