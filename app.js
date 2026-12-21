@@ -133,6 +133,8 @@ window.GC = window.GC || {};
       var usedChords = getSongChords(s);
       var missingCount = usedChords.filter(function (c) { return !store.resolveChord(c, s); }).length;
       var lMode = u.normalizeLyricMode(s.lyricMode);
+      var firstCapo = (s.sections && s.sections[0] && s.sections[0].capo) ? s.sections[0].capo : 0;
+      var keyBadgeText = u.formatKeyLabel(s.key, firstCapo);
 
       var card = document.createElement("article");
       card.className = "song-card";
@@ -142,7 +144,7 @@ window.GC = window.GC || {};
             '<h3 class="song-card-title">' + u.esc(s.title || "無題") + '</h3>' +
             '<div class="song-card-artist">' + u.esc(s.artist || "") + '</div>' +
           '</div>' +
-          '<span class="badge badge-accent">Key ' + u.esc(s.key || "-") + '</span>' +
+          '<span class="badge badge-accent">' + u.esc(keyBadgeText) + '</span>' +
         '</div>' +
         '<div class="song-card-badges">' +
           '<span class="badge">BPM ' + (s.bpm || 100) + '</span>' +
@@ -202,10 +204,12 @@ window.GC = window.GC || {};
 
     $("practice-title").textContent = activeSong.title || "無題";
     $("practice-artist").textContent = activeSong.artist || "";
-    $("practice-key-badge").textContent = "Key " + (activeSong.key || "-");
+    var firstSecCapo = (activeSong.sections && activeSong.sections[0] && activeSong.sections[0].capo) ? activeSong.sections[0].capo : 0;
+    var keyBadgeLabel = u.formatKeyLabel(activeSong.key, firstSecCapo);
+    $("practice-key-badge").textContent = keyBadgeLabel;
     $("practice-bpm-badge").textContent = "BPM " + (activeSong.bpm || 100);
     $("print-title").textContent = activeSong.title || "無題";
-    $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + "Key: " + (activeSong.key || "-") + " ／ BPM: " + (activeSong.bpm || 100);
+    $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + keyBadgeLabel + " ／ BPM: " + (activeSong.bpm || 100);
     $("song-memo-input").value = activeSong.memo || "";
 
     $("section-toc-wrap").style.display = st.showSectionNav === false ? "none" : "flex";
@@ -261,7 +265,9 @@ window.GC = window.GC || {};
       secEl.className = "section-block";
       secEl.id = "sec_blk_" + sIdx;
 
-      var capoLabel = (sec.capo && sec.capo > 0) ? "Capo " + sec.capo : "Capoなし";
+      var capoLabel = (sec.capo && sec.capo > 0)
+        ? "Capo " + sec.capo + (activeSong.key ? " (Play " + u.getPlayKey(activeSong.key, sec.capo) + ")" : "")
+        : "Capoなし";
       var bpmBadge = sec.bpm ? '<span class="badge badge-warn" data-sec-bpm-badge="' + sIdx + '">BPM ' + sec.bpm + '</span>' : '';
       var isLooping = (loopSec === sIdx);
 

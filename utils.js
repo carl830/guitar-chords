@@ -121,6 +121,20 @@ window.GC = window.GC || {};
     });
   }
 
+  function getPlayKey(originalKey, capo) {
+    if (!originalKey) return "";
+    var c = parseInt(capo, 10) || 0;
+    if (c === 0) return originalKey;
+    return transposeChord(originalKey, -c);
+  }
+
+  function formatKeyLabel(originalKey, capo) {
+    if (!originalKey) return "Key -";
+    var c = parseInt(capo, 10) || 0;
+    if (c <= 0) return "Key " + originalKey;
+    return "Key " + originalKey + " / C" + c + " (" + getPlayKey(originalKey, c) + ")";
+  }
+
   function getEffectiveChord(song, secIdx, mIdx, halfIdx) {
     if (!song || !song.sections) return EMPTY;
     var s = secIdx;
@@ -716,6 +730,8 @@ window.GC = window.GC || {};
     displayChordName: displayChordName,
     normalizeChordName: normalizeChordName,
     transposeChord: transposeChord,
+    getPlayKey: getPlayKey,
+    formatKeyLabel: formatKeyLabel,
     getEffectiveChord: getEffectiveChord,
     getPresetById: getPresetById,
     normalizeLyricMode: normalizeLyricMode,

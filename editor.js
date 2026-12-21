@@ -522,7 +522,8 @@ window.GC = window.GC || {};
       if (selMIdx >= sec.measures.length) selMIdx = Math.max(0, sec.measures.length - 1);
       if (selHIdx >= sec.measures[selMIdx].chords.length) selHIdx = 0;
 
-      var keyPal = u.KEY_PALETTES[song.key] || u.KEY_PALETTES["G"];
+      var playKey = u.getPlayKey(song.key, sec.capo || 0);
+      var keyPal = u.KEY_PALETTES[playKey || song.key] || u.KEY_PALETTES["G"];
       var usedInSong = collectSongChords();
       var extraQuick = recentChords.concat(usedInSong).filter(function (v, idx, arr) {
         return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1;
@@ -578,7 +579,8 @@ window.GC = window.GC || {};
         '<div class="field"><label>曲名</label><input id="sb-title" class="input" value="' + u.esc(song.title) + '" placeholder="例: マリーゴールド"></div>' +
         '<div class="field"><label>アーティスト</label><input id="sb-artist" class="input" value="' + u.esc(song.artist) + '" placeholder="例: あいみょん"></div>' +
         '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" class="input" value="' + (song.bpm || 100) + '"></div>' +
-        '<div class="field"><label>キー（パレット切替）</label><select id="sb-key" class="select">' +
+        '<div class="field"><label>原曲キー（空欄OK）</label><select id="sb-key" class="select">' +
+        '<option value=""' + (!song.key ? " selected" : "") + '>未設定（-）</option>' +
         Object.keys(u.KEY_PALETTES).map(function (k) {
           return '<option value="' + k + '"' + (song.key === k ? " selected" : "") + '>' + k + '</option>';
         }).join("") +
@@ -596,7 +598,9 @@ window.GC = window.GC || {};
 
         '<div class="sec-config-bar">' +
         '<div class="field" style="flex:1;min-width:100px;"><label>セクション名</label><input id="sb-sec-name" class="input" value="' + u.esc(sec.name) + '"></div>' +
-        '<div class="field" style="width:94px;"><label>カポ</label><select id="sb-sec-capo" class="select">' +
+        '<div class="field" style="width:128px;"><label>カポ' +
+        (song.key && (sec.capo || 0) > 0 ? '（Play: ' + u.esc(playKey) + '）' : '') +
+        '</label><select id="sb-sec-capo" class="select">' +
         [0,1,2,3,4,5,6,7,8,9,10,11,12].map(function (c) {
           return '<option value="' + c + '"' + ((sec.capo || 0) === c ? " selected" : "") + '>' + (c === 0 ? "なし" : "Capo " + c) + '</option>';
         }).join("") +
@@ -623,7 +627,7 @@ window.GC = window.GC || {};
 
         '<div class="chord-pad">' +
         '<div class="pad-row">' +
-        '<span class="pad-row-label">キー ' + u.esc(song.key) + '</span>' +
+        '<span class="pad-row-label">' + (playKey ? 'Play ' + u.esc(playKey) : '基本コード') + '</span>' +
         keyPal.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
         '</div>' +
         (extraQuick.length ? (
@@ -721,7 +725,10 @@ window.GC = window.GC || {};
         var tab = wrap.querySelector('[data-sec-tab="' + activeSecIdx + '"]');
         if (tab) tab.textContent = (sec.name || ("Sec" + (activeSecIdx + 1))) + " (" + sec.measures.length + ")";
       });
-      wrap.querySelector("#sb-sec-capo").addEventListener("change", function (e) { sec.capo = parseInt(e.target.value, 10) || 0; });
+      wrap.querySelector("#sb-sec-capo").addEventListener("change", function (e) {
+        sec.capo = parseInt(e.target.value, 10) || 0;
+        render();
+      });
       wrap.querySelector("#sb-sec-bpm").addEventListener("change", function (e) {
         var v = parseInt(e.target.value, 10);
         sec.bpm = (v >= 30 && v <= 260) ? v : null;
