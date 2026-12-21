@@ -125,10 +125,58 @@ window.GC = window.GC || {};
     }
   }
 
+  function countSplitChangesToSingle(songOrItems, curMode) {
+    var count = 0;
+    function slotsDiffer(a, b) {
+      for (var k = 0; k < 8; k++) {
+        if ((a[k] || "") !== (b[k] || "")) return true;
+      }
+      return false;
+    }
+    if (Array.isArray(songOrItems)) {
+      songOrItems.forEach(function (it) {
+        var parsedCur = u.tokenizeLyrics(it.raw, curMode);
+        var rtText = u.slotsToEditableText(parsedCur.slots, "single");
+        var parsedSingle = u.tokenizeLyrics(rtText, "single");
+        if (slotsDiffer(parsedCur.slots, parsedSingle.slots)) count++;
+      });
+    } else if (songOrItems && Array.isArray(songOrItems.sections)) {
+      songOrItems.sections.forEach(function (sec) {
+        (sec.measures || []).forEach(function (m) {
+          var origSlots = m.lyrics || [];
+          var rtText = u.slotsToEditableText(origSlots, "single");
+          var parsedSingle = u.tokenizeLyrics(rtText, "single");
+          if (slotsDiffer(origSlots, parsedSingle.slots)) count++;
+        });
+      });
+    }
+    return count;
+  }
+
+  function getLyricRuleHintHtml(mode) {
+    var m = u.normalizeLyricMode(mode);
+    if (m === "multi") {
+      return 'ルール: <strong>スペース区切り=1拍</strong> ／ <strong>_ = 空拍</strong> ／ <strong>[a b] = 空白込みで1拍</strong> ／ <strong>/ = 後半頭(5マス目)</strong> ／ 「」・ー等もスペースで区切る';
+    }
+    if (m === "english") {
+      return 'ルール: <strong>スペース区切り=1語</strong> ／ <strong>_ = 空拍</strong> ／ <strong>[in the] = 複数語を1拍</strong> ／ <strong>語中 - = 音節分割</strong>（表示除去・\\-で保持）／ <strong>/ = 後半頭</strong>';
+    }
+    return 'ルール: <strong>1文字=1拍</strong> ／ <strong>スペース=1拍空白</strong> ／ <strong>/ = 後半頭(5マス目)</strong> ／ 「」""、。等は自動で1マス収納';
+  }
+
+  function getLyricPlaceholder(mode) {
+    var m = u.normalizeLyricMode(mode);
+    if (m === "multi") return "例: きみ の _ うえ / [in the] あー";
+    if (m === "english") return "例: I'm gonna be-lieve / [in the] night";
+    return "そのまま入力…";
+  }
+
   // =====================================================================
   // 1. CHORD REGISTRAR / SONG OVERRIDE MODAL
   // =====================================================================
-  function openChordModal(initialName, targetSong, onSaved) {
+  function openChordModal(initialName, targetSong, onSaved, opts) {
+    opts = opts || {}; // { skipPersist: boolean, onCancel: function }
+    var handled = false;
     var normName = u.normalizeChordName(initialName || "");
     var existing = normName ? store.resolveChord(normName, targetSong) : null;
     var builtIn = normName && window.GC_DEFAULT_CHORDS ? window.GC_DEFAULT_CHORDS[normName] : null;
@@ -294,7 +342,12 @@ window.GC = window.GC || {};
         label: "この曲の上書きを解除",
         cls: "btn-danger-outline btn-sm",
         onClick: function () {
-          store.deleteSongChordOverride(targetSong, normName);
+          handled = true;
+          if (opts.skipPersist) {
+            delete targetSong.chordOverrides[normName];
+          } else {
+            store.deleteSongChordOverride(targetSong, normName);
+          }
           closeModal();
           toast(normName + " の上書きを解除しました");
           if (onSaved) onSaved(normName);
@@ -310,14 +363,22 @@ window.GC = window.GC || {};
         if (!name || u.isSpecialChord(name)) { toast("コード名を入力してください"); return; }
         var def = { frets: draft.frets.slice(), baseFret: draft.baseFret, label: draft.label.trim() };
         if (draft.barre) def.barre = draft.barre;
-        store.saveCustomChord(name, def, draft.saveTarget === "song" ? targetSong : null);
+        handled = true;
+        if (draft.saveTarget === "song" && opts.skipPersist && targetSong) {
+          if (!targetSong.chordOverrides) targetSong.chordOverrides = {};
+          targetSong.chordOverrides[name] = u.deepClone(def);
+        } else {
+          store.saveCustomChord(name, def, draft.saveTarget === "song" ? targetSong : null);
+        }
         closeModal();
         toast(name + " を保存しました");
         if (onSaved) onSaved(name);
       }
     });
 
-    openModal("コード押さえ方登録・編集", wrap, footer, "modal-md");
+    openModal("コード押さえ方登録・編集", wrap, footer, "modal-md", function () {
+      if (!handled && opts.onCancel) opts.onCancel();
+    });
   }
 
   function openChordDictManager(onUpdated) {
@@ -344,13 +405,14 @@ window.GC = window.GC || {};
       }
       wrap.innerHTML = html;
 
+      var reopenDict = function () { openChordDictManager(onUpdated); };
       wrap.querySelector("#cd-add-new").addEventListener("click", function () {
-        openChordModal("", null, function () { openChordDictManager(onUpdated); });
+        openChordModal("", null, reopenDict, { onCancel: reopenDict });
       });
       wrap.querySelectorAll("[data-cd-edit]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var nm = btn.getAttribute("data-cd-edit");
-          openChordModal(nm, null, function () { openChordDictManager(onUpdated); });
+          openChordModal(nm, null, reopenDict, { onCancel: reopenDict });
         });
       });
       wrap.querySelectorAll("[data-cd-del]").forEach(function (btn) {
@@ -381,6 +443,7 @@ window.GC = window.GC || {};
       artist: "",
       bpm: 100,
       key: "G",
+      lyricMode: "single",
       memo: "",
       defaultStrokePresetId: "8beat_royal",
       chordOverrides: {},
@@ -401,6 +464,7 @@ window.GC = window.GC || {};
         }
       ]
     };
+    song.lyricMode = u.normalizeLyricMode(song.lyricMode);
 
     var activeSecIdx = 0;
     var selMIdx = 0;
@@ -518,6 +582,12 @@ window.GC = window.GC || {};
             }).join("") +
           '</select></div>' +
           '<div class="field"><label>基本ストローク</label><select id="sb-def-stroke" class="select">' + defPresetOpts + '</select></div>' +
+          '<div class="field"><label>歌詞モード</label><select id="sb-lyric-mode" class="select">' +
+            u.LYRIC_MODES.map(function (lm) {
+              var lbl = lm.id === "single" ? "1拍1文字（標準）" : (lm.id === "multi" ? "複数文字（スペース区切り）" : "英語（スペース区切り・-分割）");
+              return '<option value="' + lm.id + '"' + (song.lyricMode === lm.id ? " selected" : "") + '>' + u.esc(lbl) + '</option>';
+            }).join("") +
+          '</select></div>' +
         '</div>' +
 
         '<div class="builder-sec-tabs">' + secTabs + '</div>' +
@@ -595,6 +665,30 @@ window.GC = window.GC || {};
       });
       wrap.querySelector("#sb-key").addEventListener("change", function (e) { song.key = e.target.value; render(); });
       wrap.querySelector("#sb-def-stroke").addEventListener("change", function (e) { song.defaultStrokePresetId = e.target.value; });
+      wrap.querySelector("#sb-lyric-mode").addEventListener("change", function (e) {
+        var prevMode = u.normalizeLyricMode(song.lyricMode);
+        var nextMode = u.normalizeLyricMode(e.target.value);
+        if (prevMode === nextMode) return;
+        if (nextMode === "single" && prevMode !== "single") {
+          var changed = countSplitChangesToSingle(song);
+          if (changed > 0) {
+            e.target.value = prevMode;
+            confirmDialog(
+              "歌詞モード変更の確認",
+              "複数文字・英語のマスがある小節（" + changed + "小節）は、歌詞編集画面で開いて保存すると1文字ずつ再分割されます。\n「1拍1文字」に切り替えますか？",
+              "切り替える",
+              "btn-primary"
+            ).then(function (ok) {
+              if (!ok) return;
+              song.lyricMode = "single";
+              var sel = wrap.querySelector("#sb-lyric-mode");
+              if (sel) sel.value = "single";
+            });
+            return;
+          }
+        }
+        song.lyricMode = nextMode;
+      });
 
       // Section tabs
       wrap.querySelectorAll("[data-sec-tab]").forEach(function (btn) {
@@ -693,7 +787,10 @@ window.GC = window.GC || {};
       if (regBtn) {
         regBtn.addEventListener("click", function () {
           openChordModal(missingChords[0], song, function () {
-            openSongEditor(song, isNew, onSaved);
+            showEditorModal();
+          }, {
+            skipPersist: true,
+            onCancel: showEditorModal
           });
         });
       }
@@ -772,28 +869,31 @@ window.GC = window.GC || {};
       });
     }
 
-    render();
-
-    openModal(
-      isNew ? "新規曲を作成（コードボタン入力）" : "曲設定・コード編集",
-      wrap,
-      [
-        { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
-        {
-          label: isNew ? "作成して開く" : "変更を保存",
-          cls: "btn-primary btn-sm",
-          onClick: function () {
-            if (!song.title.trim()) { song.title = "無題の曲"; }
-            if (!isNew && origSong) store.pushUndo(origSong);
-            store.upsertSong(song);
-            closeModal();
-            toast(isNew ? "曲を作成しました" : "保存しました");
-            if (onSaved) onSaved(song);
+    function showEditorModal() {
+      render();
+      openModal(
+        isNew ? "新規曲を作成（コードボタン入力）" : "曲設定・コード編集",
+        wrap,
+        [
+          { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+          {
+            label: isNew ? "作成して開く" : "変更を保存",
+            cls: "btn-primary btn-sm",
+            onClick: function () {
+              if (!song.title.trim()) { song.title = "無題の曲"; }
+              if (!isNew && origSong) store.pushUndo(origSong);
+              store.upsertSong(song);
+              closeModal();
+              toast(isNew ? "曲を作成しました" : "保存しました");
+              if (onSaved) onSaved(song);
+            }
           }
-        }
-      ],
-      "modal-xl"
-    );
+        ],
+        "modal-xl"
+      );
+    }
+
+    showEditorModal();
   }
 
   // =====================================================================
@@ -976,6 +1076,8 @@ window.GC = window.GC || {};
   // 4. 2-PANE LYRIC EDITOR MODAL (ALL sections equal — no intro lock!)
   // =====================================================================
   function openLyricEditor(song, focusSecIdx, focusMIdx, onSaved) {
+    var draftMode = u.normalizeLyricMode(song.lyricMode);
+
     // Flatten measures into editable list
     var items = [];
     song.sections.forEach(function (sec, sIdx) {
@@ -986,7 +1088,7 @@ window.GC = window.GC || {};
           mIdx: mIdx,
           secName: sec.name,
           measure: m,
-          raw: u.slotsToEditableText(m.lyrics)
+          raw: u.slotsToEditableText(m.lyrics, draftMode, m.chords)
         });
       });
     });
@@ -999,12 +1101,20 @@ window.GC = window.GC || {};
       }
     }
 
+    var modeBtnsHtml = u.LYRIC_MODES.map(function (lm) {
+      return '<button type="button" class="chip-btn' + (draftMode === lm.id ? " active" : "") + '" data-le-mode="' + lm.id + '">' + u.esc(lm.label) + '</button>';
+    }).join("");
+
     var wrap = document.createElement("div");
     wrap.innerHTML =
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px;color:var(--text-muted);">' +
-        '<span>ルール: <strong>1文字=1拍</strong> ／ <strong>スペース=1拍空白</strong> ／ <strong>/ = 後半頭(5マス目)</strong> ／ 「」""、。等は自動で1マス収納</span>' +
+      '<div class="lyric-editor-toolbar">' +
+        '<div class="lyric-mode-switch">' +
+          '<span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">歌詞モード:</span>' +
+          modeBtnsHtml +
+        '</div>' +
         '<button type="button" class="btn btn-danger-outline btn-xs" id="le-clear-all">歌詞をすべてクリア</button>' +
       '</div>' +
+      '<div class="lyric-mode-hint" id="le-rule-hint">' + getLyricRuleHintHtml(draftMode) + '</div>' +
       '<div class="lyric-editor-layout">' +
         '<div class="lyric-left-pane" id="le-left"></div>' +
         '<div class="lyric-right-pane" id="le-right"></div>' +
@@ -1012,12 +1122,58 @@ window.GC = window.GC || {};
 
     var leftPane = wrap.querySelector("#le-left");
     var rightPane = wrap.querySelector("#le-right");
+    var hintEl = wrap.querySelector("#le-rule-hint");
+
+    function updateModeToolbarUI() {
+      wrap.querySelectorAll("[data-le-mode]").forEach(function (btn) {
+        btn.classList.toggle("active", btn.getAttribute("data-le-mode") === draftMode);
+      });
+      if (hintEl) hintEl.innerHTML = getLyricRuleHintHtml(draftMode);
+    }
+
+    function applyModeSwitch(nextMode) {
+      var hasOverflow = false;
+      items.forEach(function (it) {
+        var curParsed = u.tokenizeLyrics(it.raw, draftMode);
+        if (curParsed.overflow) hasOverflow = true;
+        it.raw = u.slotsToEditableText(curParsed.slots, nextMode, it.measure.chords);
+      });
+      draftMode = nextMode;
+      updateModeToolbarUI();
+      buildBothPanes();
+      highlightActive(false);
+      toast("「" + u.lyricModeLabel(draftMode) + "」に切り替えました" + (hasOverflow ? "（超過中の小節があります）" : ""));
+    }
+
+    wrap.querySelectorAll("[data-le-mode]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var nextMode = u.normalizeLyricMode(btn.getAttribute("data-le-mode"));
+        if (nextMode === draftMode) return;
+        if (nextMode === "single" && draftMode !== "single") {
+          var changed = countSplitChangesToSingle(items, draftMode);
+          if (changed > 0) {
+            confirmDialog(
+              "歌詞モード変更の確認",
+              "複数文字・英語のマスがある小節（" + changed + "小節）は、1拍1文字モードで保存すると1文字ずつ再分割されます。\n切り替えてもよろしいですか？",
+              "切り替える",
+              "btn-primary"
+            ).then(function (ok) {
+              if (!ok) return;
+              applyModeSwitch("single");
+            });
+            return;
+          }
+        }
+        applyModeSwitch(nextMode);
+      });
+    });
 
     function buildBothPanes() {
       leftPane.innerHTML = "";
       rightPane.innerHTML = "";
       var lastSecL = -1;
       var lastSecR = -1;
+      var placeholder = getLyricPlaceholder(draftMode);
 
       items.forEach(function (it, idx) {
         if (it.secIdx !== lastSecL) {
@@ -1043,7 +1199,7 @@ window.GC = window.GC || {};
         lCard.innerHTML =
           '<div class="lri-head"><span class="lri-chord">' + (it.mIdx + 1) + '. ' + u.esc(chordLbl) + '</span>' +
           '<span style="color:var(--text-light);">' + (it.measure.chords.length === 2 ? "分割(/)可" : "") + '</span></div>' +
-          '<input type="text" class="lri-input" data-idx="' + idx + '" value="' + u.esc(it.raw) + '" placeholder="そのまま入力…">' +
+          '<input type="text" class="lri-input" data-idx="' + idx + '" value="' + u.esc(it.raw) + '" placeholder="' + u.esc(placeholder) + '">' +
           '<div class="lri-warn" id="lrw_' + idx + '" hidden></div>';
         leftPane.appendChild(lCard);
 
@@ -1056,7 +1212,7 @@ window.GC = window.GC || {};
         var inp = lCard.querySelector("input");
         inp.addEventListener("input", function () {
           it.raw = inp.value;
-          var parsed = u.tokenizeLyrics(it.raw);
+          var parsed = u.tokenizeLyrics(it.raw, draftMode);
           var pos = inp.selectionStart || 0;
           activeIdx = idx;
           activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
@@ -1064,7 +1220,7 @@ window.GC = window.GC || {};
           highlightActive();
         });
         inp.addEventListener("focus", function () {
-          var parsed = u.tokenizeLyrics(it.raw);
+          var parsed = u.tokenizeLyrics(it.raw, draftMode);
           var pos = inp.selectionStart || 0;
           activeIdx = idx;
           activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
@@ -1072,13 +1228,13 @@ window.GC = window.GC || {};
           highlightActive(true);
         });
         inp.addEventListener("keyup", function () {
-          var parsed = u.tokenizeLyrics(it.raw);
+          var parsed = u.tokenizeLyrics(it.raw, draftMode);
           var pos = inp.selectionStart || 0;
           activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
           highlightActive(true);
         });
         inp.addEventListener("click", function () {
-          var parsed = u.tokenizeLyrics(it.raw);
+          var parsed = u.tokenizeLyrics(it.raw, draftMode);
           var pos = inp.selectionStart || 0;
           activeSlot = parsed.rawToCell[Math.min(pos, it.raw.length)] || 0;
           highlightActive(true);
@@ -1090,7 +1246,7 @@ window.GC = window.GC || {};
 
     function refreshItemPreview(idx, scrollRight) {
       var it = items[idx];
-      var parsed = u.tokenizeLyrics(it.raw);
+      var parsed = u.tokenizeLyrics(it.raw, draftMode);
       var lCard = wrap.querySelector("#lri_" + idx);
       var rCard = wrap.querySelector("#lpc_" + idx);
       var warnEl = wrap.querySelector("#lrw_" + idx);
@@ -1111,8 +1267,16 @@ window.GC = window.GC || {};
           sbtn.addEventListener("click", function () {
             var ov = parsed.overflowText;
             var keep = it.raw.slice(0, it.raw.length - ov.length);
-            it.raw = keep;
-            items[idx + 1].raw = ov + (items[idx + 1].raw ? items[idx + 1].raw : "");
+            if (draftMode === "single") {
+              it.raw = keep;
+              items[idx + 1].raw = ov + (items[idx + 1].raw ? items[idx + 1].raw : "");
+            } else {
+              it.raw = keep.replace(/[ \u3000\t]+$/, "");
+              var ovTrim = ov.replace(/^[ \u3000\t]+|[ \u3000\t]+$/g, "");
+              var nextRaw = items[idx + 1].raw || "";
+              var nextTrim = nextRaw.replace(/^[ \u3000\t]+/, "");
+              items[idx + 1].raw = (ovTrim && nextTrim) ? (ovTrim + " " + nextTrim) : (ovTrim || nextRaw);
+            }
             var inCur = lCard.querySelector("input");
             var inNxt = wrap.querySelector('#lri_' + (idx + 1) + ' input');
             if (inCur) inCur.value = it.raw;
@@ -1137,7 +1301,7 @@ window.GC = window.GC || {};
         var sInfo = u.STROKE_MAP[strokeKey] || u.STROKE_MAP["."];
         var txt = parsed.slots[c];
         var isSp = parsed.isSpaceSlot[c];
-        var lCls = isSp ? "is-space" : u.lyricLenClass(txt);
+        var lCls = isSp ? "is-space" : u.lyricLenClass(txt, draftMode);
         var caretHere = (idx === activeIdx && c === activeSlot);
         cellsHtml += '<div class="lpc-cell' + (c === 4 ? " half-start" : "") + (caretHere ? " caret-here" : "") + '" data-p-idx="' + idx + '" data-p-slot="' + c + '">' +
           '<div class="lpc-stroke ' + sInfo.cls + '">' + sInfo.sym + '</div>' +
@@ -1148,7 +1312,7 @@ window.GC = window.GC || {};
       rCard.innerHTML =
         '<div class="lpc-head"><span style="font-weight:800;">' + (it.mIdx + 1) + '. ' + u.esc(chord1) + (chord2 ? " ｜ " + u.esc(chord2) : "") + '</span>' +
         '<span style="color:var(--text-light);">' + (chord2 ? "後半は5マス目" : "") + '</span></div>' +
-        '<div class="lpc-grid">' + cellsHtml + '</div>';
+        '<div class="lpc-grid mode-' + draftMode + '">' + cellsHtml + '</div>';
 
       rCard.querySelectorAll("[data-p-slot]").forEach(function (cell) {
         cell.addEventListener("click", function () {
@@ -1159,7 +1323,7 @@ window.GC = window.GC || {};
           var inEl = wrap.querySelector('#lri_' + ci + ' input');
           if (inEl) {
             inEl.focus();
-            var pObj = u.tokenizeLyrics(items[ci].raw);
+            var pObj = u.tokenizeLyrics(items[ci].raw, draftMode);
             var targetPos = pObj.cellToRaw[sl] ? pObj.cellToRaw[sl].start : items[ci].raw.length;
             try { inEl.setSelectionRange(targetPos, targetPos); } catch (e) {}
           }
@@ -1210,8 +1374,9 @@ window.GC = window.GC || {};
         cls: "btn-primary btn-sm",
         onClick: function () {
           store.pushUndo(song);
+          song.lyricMode = draftMode;
           items.forEach(function (it) {
-            var parsed = u.tokenizeLyrics(it.raw);
+            var parsed = u.tokenizeLyrics(it.raw, draftMode);
             it.measure.lyrics = parsed.slots.slice();
           });
           store.upsertSong(song);

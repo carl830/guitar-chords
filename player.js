@@ -265,9 +265,9 @@ window.GC = window.GC || {};
       if (countInLeft <= 0) {
         isCountingIn = false;
         callbacks.onCountIn(0);
-        emitUpdate(true);
-        nextTickTime = performance.now() + getTickMs();
-        scheduleNext();
+        // Emit tick 0 and immediately advance to tick 1 (avoids double-length first tick)
+        nextTickTime = performance.now();
+        onTimerStep();
       } else {
         callbacks.onCountIn(countInLeft);
         nextTickTime = performance.now() + (getTickMs() * 4);

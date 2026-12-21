@@ -937,6 +937,9 @@ html[data-wrap16="true"] .m-stroke-grid.res-16 {
 .lyric-cell.len-2 { font-size: calc(var(--lyric-font) * 0.80 * var(--ui-scale)); letter-spacing: -0.06em; }
 .lyric-cell.len-3 { font-size: calc(var(--lyric-font) * 0.66 * var(--ui-scale)); letter-spacing: -0.08em; }
 .lyric-cell.len-4 { font-size: calc(var(--lyric-font) * 0.56 * var(--ui-scale)); letter-spacing: -0.10em; }
+.m-lyric-grid.mode-english .lyric-cell.len-2 { font-size: calc(var(--lyric-font) * 0.84 * var(--ui-scale)); letter-spacing: -0.02em; }
+.m-lyric-grid.mode-english .lyric-cell.len-3 { font-size: calc(var(--lyric-font) * 0.70 * var(--ui-scale)); letter-spacing: -0.03em; }
+.m-lyric-grid.mode-english .lyric-cell.len-4 { font-size: calc(var(--lyric-font) * 0.58 * var(--ui-scale)); letter-spacing: -0.04em; }
 
 /* Extra compact tweak on tiny iPhone portrait/landscape */
 @media (max-width: 440px) {
@@ -1439,6 +1442,26 @@ html[data-wrap16="true"] .m-stroke-grid.res-16 {
 }
 
 /* 2-Pane Lyric Editor */
+.lyric-editor-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.lyric-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.lyric-mode-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
 .lyric-editor-layout {
   display: grid;
   grid-template-columns: 1fr 1.15fr;
@@ -1563,6 +1586,9 @@ html[data-wrap16="true"] .m-stroke-grid.res-16 {
 .lpc-lyric.len-2 { font-size: 9.5px; letter-spacing: -0.05em; }
 .lpc-lyric.len-3 { font-size: 8px; letter-spacing: -0.08em; }
 .lpc-lyric.len-4 { font-size: 7px; letter-spacing: -0.1em; }
+.lpc-grid.mode-english .lpc-lyric.len-2 { font-size: 10.5px; letter-spacing: -0.02em; }
+.lpc-grid.mode-english .lpc-lyric.len-3 { font-size: 9px; letter-spacing: -0.03em; }
+.lpc-grid.mode-english .lpc-lyric.len-4 { font-size: 7.5px; letter-spacing: -0.04em; }
 
 /* Chord Registrar Grid */
 .chord-reg-grid {
@@ -1702,5 +1728,11 @@ html[data-wrap16="true"] .m-stroke-grid.res-16 {
   .chord-special-box { height: 18mm !important; background: #fff !important; }
   .chord-special-box.is-empty { border: none !important; color: transparent !important; }
   .stroke-cell { background: transparent !important; height: 4.5mm !important; font-size: 8.5pt !important; }
-  .lyric-cell { min-height: 5mm !important; font-size: 8.5pt !important; }
+  .lyric-cell { min-height: 5mm !important; font-size: 8.5pt; }
+  .lyric-cell.len-2 { font-size: 6.8pt; letter-spacing: -0.06em; }
+  .lyric-cell.len-3 { font-size: 5.6pt; letter-spacing: -0.08em; }
+  .lyric-cell.len-4 { font-size: 4.8pt; letter-spacing: -0.10em; }
+  .m-lyric-grid.mode-english .lyric-cell.len-2 { font-size: 7.1pt; letter-spacing: -0.02em; }
+  .m-lyric-grid.mode-english .lyric-cell.len-3 { font-size: 6.0pt; letter-spacing: -0.03em; }
+  .m-lyric-grid.mode-english .lyric-cell.len-4 { font-size: 5.0pt; letter-spacing: -0.04em; }
 }

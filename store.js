@@ -114,6 +114,7 @@ window.GC = window.GC || {};
   function upsertSong(song) {
     song.updatedAt = Date.now();
     if (!song.chordOverrides) song.chordOverrides = {};
+    song.lyricMode = u.normalizeLyricMode(song.lyricMode);
     var idx = -1;
     for (var i = 0; i < songs.length; i++) {
       if (songs[i].id === song.id) { idx = i; break; }
@@ -277,6 +278,9 @@ window.GC = window.GC || {};
 
     if (mode === "overwrite") {
       songs = u.deepClone(incomingSongs);
+      songs.forEach(function (s) {
+        if (s && typeof s === "object") s.lyricMode = u.normalizeLyricMode(s.lyricMode);
+      });
       customChords = u.deepClone(incomingChords);
       customPresets = u.deepClone(incomingPresets);
       added = songs.length;
@@ -284,15 +288,17 @@ window.GC = window.GC || {};
       // merge
       incomingSongs.forEach(function (inc) {
         if (!inc || !inc.id) return;
+        var cloned = u.deepClone(inc);
+        cloned.lyricMode = u.normalizeLyricMode(cloned.lyricMode);
         var idx = -1;
         for (var i = 0; i < songs.length; i++) {
           if (songs[i].id === inc.id) { idx = i; break; }
         }
         if (idx === -1) {
-          songs.push(u.deepClone(inc));
+          songs.push(cloned);
           added++;
         } else {
-          songs[idx] = u.deepClone(inc);
+          songs[idx] = cloned;
           updated++;
         }
       });

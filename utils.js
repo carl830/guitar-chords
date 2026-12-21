@@ -35,6 +35,25 @@ window.GC = window.GC || {};
   };
   var STROKE_CYCLE = ["D", "U", ".", "-", "X", "_"];
 
+  var LYRIC_MODES = [
+    { id: "single", label: "1拍1文字", badge: "" },
+    { id: "multi", label: "複数文字", badge: "複数文字" },
+    { id: "english", label: "英語", badge: "英語歌詞" }
+  ];
+
+  function normalizeLyricMode(mode) {
+    if (mode === "multi" || mode === "english") return mode;
+    return "single";
+  }
+
+  function lyricModeLabel(mode) {
+    var m = normalizeLyricMode(mode);
+    for (var i = 0; i < LYRIC_MODES.length; i++) {
+      if (LYRIC_MODES[i].id === m) return LYRIC_MODES[i].label;
+    }
+    return "1拍1文字";
+  }
+
   var BUILTIN_STROKE_PRESETS = [
     { id: "whole", name: "全音符（白玉）", category: "伸ばし・4分", resolution: 8, pattern: ["D","-","-","-","-","-","-","-"] },
     { id: "half", name: "2分音符（1・3拍）", category: "伸ばし・4分", resolution: 8, pattern: ["D","-","-","-","D","-","-","-"] },
@@ -174,7 +193,7 @@ window.GC = window.GC || {};
     return CLOSE_PUNCT.indexOf(ch) !== -1;
   }
 
-  function tokenizeStreamToUnits(rawStr, baseOffset) {
+  function tokenizeStreamToUnits(rawStr, baseOffset, skipSlashes) {
     // Returns array of { text: string, start: number, end: number, isSpace: boolean }
     var units = [];
     var pendingOpen = "";
@@ -189,6 +208,10 @@ window.GC = window.GC || {};
       var chStart = rawPos;
       var chEnd = rawPos + chLen;
       rawPos = chEnd;
+
+      if (skipSlashes && isSlashChar(ch)) {
+        continue;
+      }
 
       if (isSpaceChar(ch)) {
         if (pendingOpen) {
@@ -270,16 +293,176 @@ window.GC = window.GC || {};
     return units;
   }
 
-  function tokenizeLyrics(rawText) {
+  function tokenizeSpaceModeStream(rawStr, baseOffset, mode, skipSlashes) {
+    var units = [];
+    var curToken = []; // { text, start, end, isHyphenSplit, isBracketed, isEscaped }
+
+    function flushToken() {
+      if (!curToken.length) return;
+
+      // 単独・非ブラケット・非エスケープの "_" / "＿" のみ空拍
+      if (
+        curToken.length === 1 &&
+        !curToken[0].isBracketed &&
+        !curToken[0].isEscaped &&
+        (curToken[0].text === "_" || curToken[0].text === "＿")
+      ) {
+        units.push({ text: "", start: curToken[0].start, end: curToken[0].end, isSpace: true });
+        curToken = [];
+        return;
+      }
+
+      if (mode !== "english") {
+        var joined = "";
+        for (var j = 0; j < curToken.length; j++) joined += curToken[j].text;
+        if (joined !== "") {
+          units.push({
+            text: joined,
+            start: curToken[0].start,
+            end: curToken[curToken.length - 1].end,
+            isSpace: false
+          });
+        }
+        curToken = [];
+        return;
+      }
+
+      // english モードのみ：非ハイフン要素に挟まれた語中 "-" のみ分割し表示から除去
+      var firstNon = -1;
+      var lastNon = -1;
+      for (var k = 0; k < curToken.length; k++) {
+        if (!curToken[k].isHyphenSplit) {
+          if (firstNon === -1) firstNon = k;
+          lastNon = k;
+        }
+      }
+
+      if (firstNon === -1) {
+        var allDash = "";
+        for (var d = 0; d < curToken.length; d++) allDash += curToken[d].text;
+        if (allDash !== "") {
+          units.push({
+            text: allDash,
+            start: curToken[0].start,
+            end: curToken[curToken.length - 1].end,
+            isSpace: false
+          });
+        }
+        curToken = [];
+        return;
+      }
+
+      var segText = "";
+      var segStart = -1;
+      var segEnd = -1;
+      function emitSeg() {
+        if (segText !== "") {
+          units.push({ text: segText, start: segStart, end: segEnd, isSpace: false });
+          segText = "";
+          segStart = -1;
+          segEnd = -1;
+        }
+      }
+
+      for (var m = 0; m < curToken.length; m++) {
+        var chObj = curToken[m];
+        if (chObj.isHyphenSplit && m > firstNon && m < lastNon) {
+          emitSeg();
+        } else {
+          if (segStart < 0) segStart = chObj.start;
+          segText += chObj.text;
+          segEnd = chObj.end;
+        }
+      }
+      emitSeg();
+      curToken = [];
+    }
+
+    var i = 0;
+    while (i < rawStr.length) {
+      var code = rawStr.codePointAt(i);
+      var ch = String.fromCodePoint(code);
+      var chLen = ch.length;
+      var chStart = baseOffset + i;
+      var chEnd = baseOffset + i + chLen;
+
+      if (skipSlashes && isSlashChar(ch)) {
+        i += chLen;
+        continue;
+      }
+
+      if (isSpaceChar(ch)) {
+        flushToken();
+        i += chLen;
+        continue;
+      }
+
+      // [...] 囲み（同じ半小節内に閉じ "]" がある場合のみグループ化）
+      if (ch === "[") {
+        var closeIdx = rawStr.indexOf("]", i + 1);
+        if (closeIdx !== -1) {
+          var inner = rawStr.slice(i + 1, closeIdx);
+          if (skipSlashes) inner = inner.replace(/[\/／]/g, "");
+          inner = inner.replace(/[\u3000\t]+/g, " ").replace(/ {2,}/g, " ").replace(/^ +| +$/g, "");
+          if (inner !== "") {
+            curToken.push({
+              text: inner,
+              start: chStart,
+              end: baseOffset + closeIdx + 1,
+              isHyphenSplit: false,
+              isBracketed: true,
+              isEscaped: false
+            });
+          }
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+
+      // english モードのみ "\-" でハイフンをリテラル文字として保持
+      if (mode === "english" && ch === "\\" && i + 1 < rawStr.length && rawStr[i + 1] === "-") {
+        curToken.push({
+          text: "-",
+          start: chStart,
+          end: baseOffset + i + 2,
+          isHyphenSplit: false,
+          isBracketed: false,
+          isEscaped: true
+        });
+        i += 2;
+        continue;
+      }
+
+      curToken.push({
+        text: ch,
+        start: chStart,
+        end: chEnd,
+        isHyphenSplit: (mode === "english" && ch === "-"),
+        isBracketed: false,
+        isEscaped: false
+      });
+      i += chLen;
+    }
+
+    flushToken();
+    return units;
+  }
+
+  function tokenizeLyrics(rawText, mode) {
+    var lyricMode = normalizeLyricMode(mode);
     var text = rawText || "";
     var slots = ["", "", "", "", "", "", "", ""];
     var isSpaceSlot = [false, false, false, false, false, false, false, false];
     var cellToRaw = new Array(8);
     for (var k = 0; k < 8; k++) cellToRaw[k] = null;
     var rawToCell = new Array(text.length + 1);
-    for (var r = 0; r <= text.length; r++) rawToCell[r] = 0;
+    var rawAssigned = new Array(text.length + 1);
+    for (var r = 0; r <= text.length; r++) {
+      rawToCell[r] = 0;
+      rawAssigned[r] = false;
+    }
 
-    // Split on FIRST slash only (treat additional slashes cleanly as dividers/ignored)
+    // Split on FIRST slash only (skip additional slashes while preserving raw offsets)
     var slashIdx = -1;
     for (var i = 0; i < text.length; i++) {
       if (isSlashChar(text[i])) { slashIdx = i; break; }
@@ -300,6 +483,7 @@ window.GC = window.GC || {};
           cellToRaw[target] = { start: unit.start, end: unit.end };
           for (var p = unit.start; p <= unit.end && p <= text.length; p++) {
             rawToCell[p] = target;
+            rawAssigned[p] = true;
           }
         } else {
           ov.push(unit);
@@ -309,39 +493,80 @@ window.GC = window.GC || {};
     }
 
     if (slashIdx === -1) {
-      var allUnits = tokenizeStreamToUnits(text, 0);
+      var allUnits = (lyricMode === "single")
+        ? tokenizeStreamToUnits(text, 0, false)
+        : tokenizeSpaceModeStream(text, 0, lyricMode, false);
       var ovAll = fillRange(allUnits, 0, 8);
       if (ovAll.length > 0) {
         overflow = true;
         overflowText = text.slice(ovAll[0].start);
-        for (var p1 = ovAll[0].start; p1 <= text.length; p1++) rawToCell[p1] = 7;
+        for (var p1 = ovAll[0].start; p1 <= text.length; p1++) {
+          rawToCell[p1] = 7;
+          rawAssigned[p1] = true;
+        }
       } else if (allUnits.length > 0) {
         var lastEnd = allUnits[allUnits.length - 1].end;
         for (var p2 = lastEnd; p2 <= text.length; p2++) {
           rawToCell[p2] = Math.min(7, allUnits.length);
+          rawAssigned[p2] = true;
+        }
+      }
+      if (lyricMode !== "single") {
+        var fillAll = 0;
+        for (var ra = 0; ra <= text.length; ra++) {
+          if (rawAssigned[ra]) fillAll = rawToCell[ra];
+          else rawToCell[ra] = fillAll;
         }
       }
     } else {
       var firstStr = text.slice(0, slashIdx);
-      var secondStr = text.slice(slashIdx + 1).replace(/[/／]/g, "");
-      var firstUnits = tokenizeStreamToUnits(firstStr, 0);
-      var secondUnits = tokenizeStreamToUnits(secondStr, slashIdx + 1);
+      var secondStr = text.slice(slashIdx + 1);
+      var firstUnits = (lyricMode === "single")
+        ? tokenizeStreamToUnits(firstStr, 0, false)
+        : tokenizeSpaceModeStream(firstStr, 0, lyricMode, false);
+      var secondUnits = (lyricMode === "single")
+        ? tokenizeStreamToUnits(secondStr, slashIdx + 1, true)
+        : tokenizeSpaceModeStream(secondStr, slashIdx + 1, lyricMode, true);
       var ovFirst = fillRange(firstUnits, 0, 4);
       if (ovFirst.length > 0) {
         overflow = true;
         firstHalfOverflow = true;
+        for (var pf = ovFirst[0].start; pf < slashIdx; pf++) {
+          rawToCell[pf] = 3;
+          rawAssigned[pf] = true;
+        }
+      }
+      if (lyricMode !== "single") {
+        var fillFirst = 0;
+        for (var rf = 0; rf < slashIdx; rf++) {
+          if (rawAssigned[rf]) fillFirst = rawToCell[rf];
+          else rawToCell[rf] = fillFirst;
+        }
       }
       rawToCell[slashIdx] = Math.min(3, firstUnits.length);
-      rawToCell[slashIdx + 1] = 4;
+      rawAssigned[slashIdx] = true;
       var ovSecond = fillRange(secondUnits, 4, 4);
       if (ovSecond.length > 0) {
         overflow = true;
         overflowText = text.slice(ovSecond[0].start);
-        for (var p3 = ovSecond[0].start; p3 <= text.length; p3++) rawToCell[p3] = 7;
+        for (var p3 = ovSecond[0].start; p3 <= text.length; p3++) {
+          rawToCell[p3] = 7;
+          rawAssigned[p3] = true;
+        }
       } else if (secondUnits.length > 0) {
         var end2 = secondUnits[secondUnits.length - 1].end;
         for (var p4 = end2; p4 <= text.length; p4++) {
           rawToCell[p4] = Math.min(7, 4 + secondUnits.length);
+          rawAssigned[p4] = true;
+        }
+      }
+      // Forward-fill unassigned positions (e.g., consecutive ignored slashes / spaces) from slot 4
+      var fillCell = 4;
+      for (var rs = slashIdx + 1; rs <= text.length; rs++) {
+        if (rawAssigned[rs]) {
+          fillCell = rawToCell[rs];
+        } else {
+          rawToCell[rs] = fillCell;
         }
       }
     }
@@ -357,30 +582,115 @@ window.GC = window.GC || {};
     };
   }
 
-  function slotsToEditableText(slots) {
+  function escapeEnglishMidHyphens(txt) {
+    var firstNon = -1;
+    var lastNon = -1;
+    for (var i = 0; i < txt.length; i++) {
+      if (txt[i] !== "-") {
+        if (firstNon === -1) firstNon = i;
+        lastNon = i;
+      }
+    }
+    if (firstNon === -1 || firstNon === lastNon) return txt;
+    return txt.slice(0, firstNon) +
+      txt.slice(firstNon, lastNon + 1).replace(/-/g, "\\-") +
+      txt.slice(lastNon + 1);
+  }
+
+  function encodeMultiSlot(txt, mode) {
+    if (!txt) return "_";
+    if (txt === "_" || txt === "＿") return "[" + txt + "]";
+    if (/[ \u3000\t]/.test(txt)) {
+      return "[" + txt.replace(/[\u3000\t]+/g, " ") + "]";
+    }
+    if (mode === "english") {
+      return escapeEnglishMidHyphens(txt);
+    }
+    return txt;
+  }
+
+  function encodeSlotRange(arr, start, end, mode) {
+    var lastNonEmpty = -1;
+    for (var j = end; j >= start; j--) {
+      if (arr[j] !== "") { lastNonEmpty = j; break; }
+    }
+    if (lastNonEmpty === -1) return "";
+    var parts = [];
+    for (var k = start; k <= lastNonEmpty; k++) {
+      parts.push(encodeMultiSlot(arr[k], mode));
+    }
+    return parts.join(" ");
+  }
+
+  function slotsToEditableText(slots, mode, measureChords) {
     if (!slots || !slots.length) return "";
     var s = [];
     for (var i = 0; i < 8; i++) s.push(slots[i] || "");
-    // Trim trailing empties
-    var lastNonEmpty = -1;
-    for (var j = 7; j >= 0; j--) {
-      if (s[j] !== "") { lastNonEmpty = j; break; }
+    var m = normalizeLyricMode(mode);
+
+    if (m === "single") {
+      // Trim trailing empties
+      var lastNonEmpty = -1;
+      for (var j = 7; j >= 0; j--) {
+        if (s[j] !== "") { lastNonEmpty = j; break; }
+      }
+      if (lastNonEmpty === -1) return "";
+      // Convert empty slots before lastNonEmpty into half-width spaces
+      var out = "";
+      for (var k = 0; k <= lastNonEmpty; k++) {
+        out += s[k] === "" ? " " : s[k];
+      }
+      return out;
     }
-    if (lastNonEmpty === -1) return "";
-    // Convert empty slots before lastNonEmpty into half-width spaces
-    var out = "";
-    for (var k = 0; k <= lastNonEmpty; k++) {
-      out += s[k] === "" ? " " : s[k];
+
+    var isSplit = Array.isArray(measureChords) && measureChords.length === 2;
+    var hasSecondHalf = false;
+    for (var h = 4; h < 8; h++) {
+      if (s[h] !== "") { hasSecondHalf = true; break; }
     }
-    return out;
+
+    if (isSplit && hasSecondHalf) {
+      var firstPart = encodeSlotRange(s, 0, 3, m);
+      var secondPart = encodeSlotRange(s, 4, 7, m);
+      return (firstPart ? firstPart + " " : "") + "/ " + secondPart;
+    }
+    return encodeSlotRange(s, 0, 7, m);
   }
 
-  function lyricLenClass(txt) {
+  function lyricVisualWidth(txt) {
+    if (!txt) return 0;
+    var chars = Array.from(txt);
+    var w = 0;
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      var code = ch.codePointAt(0);
+      if (ch === " ") {
+        w += 0.35;
+      } else if (code >= 0x41 && code <= 0x5A) {
+        w += 0.65;
+      } else if ((code >= 0x20 && code <= 0x7E) || (code >= 0xFF61 && code <= 0xFF9F)) {
+        w += 0.55;
+      } else {
+        w += 1.0;
+      }
+    }
+    return w;
+  }
+
+  function lyricLenClass(txt, mode) {
     if (!txt) return "";
-    var n = Array.from(txt).length;
-    if (n <= 1) return "";
-    if (n === 2) return "len-2";
-    if (n === 3) return "len-3";
+    var m = normalizeLyricMode(mode);
+    if (m === "single") {
+      var n = Array.from(txt).length;
+      if (n <= 1) return "";
+      if (n === 2) return "len-2";
+      if (n === 3) return "len-3";
+      return "len-4";
+    }
+    var w = lyricVisualWidth(txt);
+    if (w <= 1.25) return "";
+    if (w <= 2.25) return "len-2";
+    if (w <= 3.35) return "len-3";
     return "len-4";
   }
 
@@ -406,6 +716,7 @@ window.GC = window.GC || {};
     KEY_PALETTES: KEY_PALETTES,
     STROKE_MAP: STROKE_MAP,
     STROKE_CYCLE: STROKE_CYCLE,
+    LYRIC_MODES: LYRIC_MODES,
     BUILTIN_STROKE_PRESETS: BUILTIN_STROKE_PRESETS,
     uid: uid,
     esc: esc,
@@ -416,8 +727,11 @@ window.GC = window.GC || {};
     transposeChord: transposeChord,
     getEffectiveChord: getEffectiveChord,
     getPresetById: getPresetById,
+    normalizeLyricMode: normalizeLyricMode,
+    lyricModeLabel: lyricModeLabel,
     tokenizeLyrics: tokenizeLyrics,
     slotsToEditableText: slotsToEditableText,
+    lyricVisualWidth: lyricVisualWidth,
     lyricLenClass: lyricLenClass,
     formatRelativeDays: formatRelativeDays
   };

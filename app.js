@@ -132,6 +132,7 @@ window.GC = window.GC || {};
       (s.sections || []).forEach(function (sec) { mCount += (sec.measures || []).length; });
       var usedChords = getSongChords(s);
       var missingCount = usedChords.filter(function (c) { return !store.resolveChord(c, s); }).length;
+      var lMode = u.normalizeLyricMode(s.lyricMode);
 
       var card = document.createElement("article");
       card.className = "song-card";
@@ -146,6 +147,7 @@ window.GC = window.GC || {};
         '<div class="song-card-badges">' +
           '<span class="badge">BPM ' + (s.bpm || 100) + '</span>' +
           '<span class="badge">' + secCount + 'セクション / ' + mCount + '小節</span>' +
+          (lMode !== "single" ? '<span class="badge">' + u.esc(lMode === "english" ? "英語歌詞" : "複数文字") + '</span>' : '') +
           (missingCount > 0 ? '<span class="badge badge-danger">未登録 ' + missingCount + '</span>' : '') +
         '</div>' +
         '<div class="song-card-meta">更新: ' + u.formatRelativeDays(s.updatedAt) + '</div>' +
@@ -260,7 +262,7 @@ window.GC = window.GC || {};
       secEl.id = "sec_blk_" + sIdx;
 
       var capoLabel = (sec.capo && sec.capo > 0) ? "Capo " + sec.capo : "Capoなし";
-      var bpmBadge = sec.bpm ? '<span class="badge badge-warn">BPM ' + sec.bpm + '</span>' : '';
+      var bpmBadge = sec.bpm ? '<span class="badge badge-warn" data-sec-bpm-badge="' + sIdx + '">BPM ' + sec.bpm + '</span>' : '';
       var isLooping = (loopSec === sIdx);
 
       var secHead = document.createElement("div");
@@ -450,13 +452,14 @@ window.GC = window.GC || {};
     card.appendChild(sWrap);
 
     // Lyric row (always 8 slots)
+    var lMode = u.normalizeLyricMode(song.lyricMode);
     var lGrid = document.createElement("div");
-    lGrid.className = "m-lyric-grid";
+    lGrid.className = "m-lyric-grid mode-" + lMode;
     var lyrArr = meas.lyrics || [];
     for (var li = 0; li < 8; li++) {
       var lTxt = lyrArr[li] || "";
       var lCell = document.createElement("div");
-      lCell.className = "lyric-cell" + (li === 4 ? " half-start" : "") + " " + u.lyricLenClass(lTxt);
+      lCell.className = "lyric-cell" + (li === 4 ? " half-start" : "") + " " + u.lyricLenClass(lTxt, lMode);
       lCell.id = "ly_" + sIdx + "_" + mIdx + "_" + li;
       lCell.textContent = lTxt;
       lCell.addEventListener("click", function (e) {
@@ -588,7 +591,15 @@ window.GC = window.GC || {};
     $("hud-next-note").textContent = nextNotes.join(" ");
     $("hud-next2").textContent = st.next2Chord ? ("その次: " + u.displayChordName(st.next2Chord)) : "";
 
-    $("hud-bpm-display").textContent = String(st.bpm);
+    var curSec = (activeSong.sections && activeSong.sections[st.secIdx]) ? activeSong.sections[st.secIdx] : null;
+    var hasSecBpm = !!(curSec && Number(curSec.bpm) >= 30);
+    var bpmEl = $("hud-bpm-display");
+    bpmEl.textContent = String(st.bpm);
+    bpmEl.style.color = hasSecBpm ? "var(--warn)" : "";
+    var bpmTargetLabel = hasSecBpm ? "このセクションのBPM上書" : "曲の基本BPM";
+    bpmEl.title = bpmTargetLabel + "（±2ボタンで調整）";
+    $("btn-bpm-down").title = bpmTargetLabel + "を2下げる";
+    $("btn-bpm-up").title = bpmTargetLabel + "を2上げる";
     $("btn-play-toggle").textContent = st.isPlaying ? "⏸" : "▶";
     $("btn-play-toggle").classList.toggle("playing", st.isPlaying);
     $("btn-loop-toggle").classList.toggle("active", st.loopSecIdx !== null);
@@ -833,20 +844,28 @@ window.GC = window.GC || {};
     });
     $("btn-play-toggle").addEventListener("click", function () { player.togglePlay(); });
     $("btn-stop").addEventListener("click", function () { player.stop(); });
-    $("btn-bpm-down").addEventListener("click", function () {
+    function adjustBpm(delta) {
       if (!activeSong) return;
-      activeSong.bpm = Math.max(30, (activeSong.bpm || 100) - 2);
-      store.upsertSong(activeSong);
-      $("practice-bpm-badge").textContent = "BPM " + activeSong.bpm;
+      var pst = player.getState();
+      var secIdx = pst ? pst.secIdx : currentSecIdxForLoop;
+      var sec = (activeSong.sections && activeSong.sections[secIdx]) ? activeSong.sections[secIdx] : null;
+      var secBpm = sec ? Number(sec.bpm) : NaN;
+      if (sec && secBpm >= 30) {
+        sec.bpm = Math.min(260, Math.max(30, secBpm + delta));
+        store.upsertSong(activeSong);
+        var secBadge = document.querySelector('[data-sec-bpm-badge="' + secIdx + '"]');
+        if (secBadge) secBadge.textContent = "BPM " + sec.bpm;
+      } else {
+        var baseBpm = Number(activeSong.bpm) || 100;
+        activeSong.bpm = Math.min(260, Math.max(30, baseBpm + delta));
+        store.upsertSong(activeSong);
+        $("practice-bpm-badge").textContent = "BPM " + activeSong.bpm;
+        $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + "Key: " + (activeSong.key || "-") + " ／ BPM: " + activeSong.bpm;
+      }
       player.refreshBpm();
-    });
-    $("btn-bpm-up").addEventListener("click", function () {
-      if (!activeSong) return;
-      activeSong.bpm = Math.min(260, (activeSong.bpm || 100) + 2);
-      store.upsertSong(activeSong);
-      $("practice-bpm-badge").textContent = "BPM " + activeSong.bpm;
-      player.refreshBpm();
-    });
+    }
+    $("btn-bpm-down").addEventListener("click", function () { adjustBpm(-2); });
+    $("btn-bpm-up").addEventListener("click", function () { adjustBpm(2); });
     document.querySelectorAll(".speed-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
         document.querySelectorAll(".speed-btn").forEach(function (b) { b.classList.remove("active"); });
