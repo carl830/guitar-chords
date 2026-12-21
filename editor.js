@@ -799,8 +799,7 @@ window.GC = window.GC || {};
         var targetSecs = song.sections.filter(function (s) { return !isSectionStrokeOverridden(s); });
         confirmDialog(
           "基本ストロークの反映確認",
-          "基本ストロークを「" + nextP.name + "」に変更しました。
-個別設定していないセクション（" + targetSecs.length + "件）の小節にも一括反映しますか？",
+          "基本ストロークを「" + nextP.name + "」に変更しました。\n個別設定していないセクション（" + targetSecs.length + "件）の小節にも一括反映しますか？",
           "一括反映する",
           "btn-primary"
         ).then(function (ok) {
