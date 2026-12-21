@@ -476,6 +476,21 @@ window.GC = window.GC || {};
     var recentChords = [];
     var secPresetDrafts = {};
 
+    // Popup state (continuous chord input)
+    var chordPopupOpen = false;
+    var chordPopupEl = null;
+    var reopenPopupAfterChordModal = false;
+    var temporarilyLeavingEditor = false;
+    var popupEscBound = false;
+    var lastFilled = null; // { secId, mIdx, hIdx, ts }
+    var wrap = document.createElement("div");
+
+    var QUALS = [
+      { q: "", lbl: "maj" }, { q: "m", lbl: "m" }, { q: "7", lbl: "7" },
+      { q: "maj7", lbl: "M7" }, { q: "m7", lbl: "m7" }, { q: "sus4", lbl: "sus4" },
+      { q: "add9", lbl: "add9" }, { q: "dim", lbl: "dim" }, { q: "m7b5", lbl: "m7b5" }
+    ];
+
     function getDefaultStrokePresetId() {
       return song.defaultStrokePresetId || (presetList[0] && presetList[0].id) || "8beat_royal";
     }
@@ -516,7 +531,6 @@ window.GC = window.GC || {};
       }
       return '<div class="b-stroke-preview' + (res === 16 ? " res-16" : "") + '" aria-label="ストロークプレビュー">' + html + '</div>';
     }
-    var wrap = document.createElement("div");
 
     function collectSongChords() {
       var seen = {};
@@ -529,6 +543,58 @@ window.GC = window.GC || {};
         });
       });
       return arr;
+    }
+
+    function buildChordData(sec) {
+      var playKey = u.getPlayKey(song.key, sec.capo || 0);
+      var keyPal = u.KEY_PALETTES[playKey || song.key] || u.KEY_PALETTES["G"];
+      var usedInSong = collectSongChords();
+      var overrideMap = (song.chordOverrides && typeof song.chordOverrides === "object") ? song.chordOverrides : {};
+      var globalMap = (store && typeof store.getCustomChords === "function") ? (store.getCustomChords() || {}) : {};
+      var overrideNames = Object.keys(overrideMap).filter(function (nm) {
+        return Object.prototype.hasOwnProperty.call(overrideMap, nm) && nm && overrideMap[nm] && !u.isSpecialChord(nm);
+      }).sort();
+      var globalNames = Object.keys(globalMap).filter(function (nm) {
+        return Object.prototype.hasOwnProperty.call(globalMap, nm) && nm && globalMap[nm] && !u.isSpecialChord(nm) && !Object.prototype.hasOwnProperty.call(overrideMap, nm);
+      }).sort();
+      var registeredChords = overrideNames.concat(globalNames);
+      var extraQuick = recentChords.concat(usedInSong).filter(function (v, idx, arr) {
+        return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1 && registeredChords.indexOf(v) === -1;
+      }).slice(0, 8);
+      var missingChords = usedInSong.filter(function (c) { return !store.resolveChord(c, song); });
+      return {
+        playKey: playKey,
+        keyPal: keyPal,
+        usedInSong: usedInSong,
+        overrideMap: overrideMap,
+        registeredChords: registeredChords,
+        extraQuick: extraQuick,
+        missingChords: missingChords
+      };
+    }
+
+    function getPrevSlot(sec, mi, hi) {
+      if (hi === 1) return { mIdx: mi, hIdx: 0 };
+      if (mi > 0) return { mIdx: mi - 1, hIdx: sec.measures[mi - 1].chords.length - 1 };
+      return null;
+    }
+
+    function getNextSlot(sec, mi, hi) {
+      if (sec.measures[mi].chords.length === 2 && hi === 0) {
+        return { mIdx: mi, hIdx: 1, willAppend: false };
+      }
+      if (mi + 1 < sec.measures.length) {
+        return { mIdx: mi + 1, hIdx: 0, willAppend: false };
+      }
+      return { mIdx: mi + 1, hIdx: 0, willAppend: true };
+    }
+
+    function slotLabel(sec, pos) {
+      if (!pos || pos.mIdx < 0 || pos.mIdx >= sec.measures.length) return "";
+      var m = sec.measures[pos.mIdx];
+      if (!m || pos.hIdx < 0 || pos.hIdx >= m.chords.length) return "";
+      var half = m.chords.length === 2 ? (pos.hIdx === 0 ? " 前半" : " 後半") : "";
+      return (pos.mIdx + 1) + "小節" + half + " " + u.displayChordName(m.chords[pos.hIdx]);
     }
 
     function advanceSelection() {
@@ -549,6 +615,110 @@ window.GC = window.GC || {};
       }
     }
 
+    function stepBackSlot() {
+      var sec = song.sections[activeSecIdx];
+      var prev = getPrevSlot(sec, selMIdx, selHIdx);
+      if (!prev) return false;
+      selMIdx = prev.mIdx;
+      selHIdx = prev.hIdx;
+      return true;
+    }
+
+    function scrollSelectedSlotIntoView() {
+      var selEl = wrap.querySelector(".b-slot.selected");
+      if (selEl && typeof selEl.scrollIntoView === "function") {
+        selEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+
+    function handlePopupKeydown(e) {
+      if (e.key !== "Escape") return;
+      var confirmBd = $("confirm-backdrop");
+      if (confirmBd && !confirmBd.hidden) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeChordPopup();
+    }
+
+    function bindPopupEsc() {
+      if (popupEscBound) return;
+      document.addEventListener("keydown", handlePopupKeydown, true);
+      popupEscBound = true;
+    }
+
+    function unbindPopupEsc() {
+      if (!popupEscBound) return;
+      document.removeEventListener("keydown", handlePopupKeydown, true);
+      popupEscBound = false;
+    }
+
+    function ensurePopupEl() {
+      if (!chordPopupEl) {
+        chordPopupEl = document.createElement("div");
+        chordPopupEl.className = "chord-popup-backdrop";
+        chordPopupEl.hidden = true;
+        chordPopupEl.addEventListener("click", function (e) {
+          if (e.target === chordPopupEl) closeChordPopup();
+        });
+      }
+      if (!chordPopupEl.parentNode) {
+        document.body.appendChild(chordPopupEl);
+      }
+      return chordPopupEl;
+    }
+
+    function openChordPopup() {
+      var el = ensurePopupEl();
+      chordPopupOpen = true;
+      el.hidden = false;
+      bindPopupEsc();
+      renderChordPopup();
+      scrollSelectedSlotIntoView();
+    }
+
+    function closeChordPopup() {
+      chordPopupOpen = false;
+      if (chordPopupEl) chordPopupEl.hidden = true;
+      unbindPopupEsc();
+    }
+
+    function hideChordPopupTemp() {
+      if (chordPopupEl) chordPopupEl.hidden = true;
+      unbindPopupEsc();
+    }
+
+    function destroyChordPopup() {
+      chordPopupOpen = false;
+      reopenPopupAfterChordModal = false;
+      temporarilyLeavingEditor = false;
+      unbindPopupEsc();
+      if (chordPopupEl && chordPopupEl.parentNode) {
+        chordPopupEl.parentNode.removeChild(chordPopupEl);
+      }
+      chordPopupEl = null;
+    }
+
+    function launchChordModal(initialName, defaultTarget) {
+      temporarilyLeavingEditor = true;
+      reopenPopupAfterChordModal = !!chordPopupOpen;
+      hideChordPopupTemp();
+      var modalOpts = {
+        skipPersist: true,
+        onCancel: function () {
+          temporarilyLeavingEditor = false;
+          showEditorModal();
+        }
+      };
+      if (defaultTarget) modalOpts.defaultSaveTarget = defaultTarget;
+      openChordModal(initialName || "", song, function (savedName) {
+        if (savedName && !u.isSpecialChord(savedName)) {
+          recentChords = [savedName].concat(recentChords.filter(function (x) { return x !== savedName; })).slice(0, 8);
+        }
+        temporarilyLeavingEditor = false;
+        showEditorModal();
+      }, modalOpts);
+    }
+
     function putChord(chordToken) {
       var sec = song.sections[activeSecIdx];
       var m = sec.measures[selMIdx];
@@ -557,38 +727,296 @@ window.GC = window.GC || {};
       if (!u.isSpecialChord(chordToken)) {
         recentChords = [chordToken].concat(recentChords.filter(function (x) { return x !== chordToken; })).slice(0, 8);
       }
+      lastFilled = { secId: sec.id, mIdx: selMIdx, hIdx: selHIdx, ts: Date.now() };
       advanceSelection();
       render();
+      if (chordPopupOpen) {
+        renderChordPopup();
+        scrollSelectedSlotIntoView();
+      }
     }
 
-    function render() {
-      var allPresets = store.getStrokePresets();
+    function renderChordPopup() {
+      if (!chordPopupEl || !chordPopupOpen) return;
+      var prevBody = chordPopupEl.querySelector(".cp-body");
+      var prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+
       var sec = song.sections[activeSecIdx] || song.sections[0];
       if (selMIdx >= sec.measures.length) selMIdx = Math.max(0, sec.measures.length - 1);
       if (selHIdx >= sec.measures[selMIdx].chords.length) selHIdx = 0;
 
-      var playKey = u.getPlayKey(song.key, sec.capo || 0);
-      var keyPal = u.KEY_PALETTES[playKey || song.key] || u.KEY_PALETTES["G"];
-      var usedInSong = collectSongChords();
-      var overrideMap = (song.chordOverrides && typeof song.chordOverrides === "object") ? song.chordOverrides : {};
-      var globalMap = (store && typeof store.getCustomChords === "function") ? (store.getCustomChords() || {}) : {};
-      var overrideNames = Object.keys(overrideMap).filter(function (nm) {
-        return Object.prototype.hasOwnProperty.call(overrideMap, nm) && nm && overrideMap[nm] && !u.isSpecialChord(nm);
-      }).sort();
-      var globalNames = Object.keys(globalMap).filter(function (nm) {
-        return Object.prototype.hasOwnProperty.call(globalMap, nm) && nm && globalMap[nm] && !u.isSpecialChord(nm) && !Object.prototype.hasOwnProperty.call(overrideMap, nm);
-      }).sort();
-      var registeredChords = overrideNames.concat(globalNames);
-      var regPadBtns = registeredChords.map(function (c) {
-        var isOvr = Object.prototype.hasOwnProperty.call(overrideMap, c);
+      var curM = sec.measures[selMIdx];
+      var curChord = curM.chords[selHIdx];
+      var curIsSpec = u.isSpecialChord(curChord);
+      var curMissing = !curIsSpec && !store.resolveChord(curChord, song);
+      var isSplit = curM.chords.length === 2;
+      var prevPos = getPrevSlot(sec, selMIdx, selHIdx);
+      var nextPos = getNextSlot(sec, selMIdx, selHIdx);
+      var justFilled = lastFilled && lastFilled.secId === sec.id && (Date.now() - lastFilled.ts) < 900;
+
+      var cd = buildChordData(sec);
+      var regPadBtns = cd.registeredChords.map(function (c) {
+        var isOvr = Object.prototype.hasOwnProperty.call(cd.overrideMap, c);
         var sty = isOvr ? ' style="border-color:var(--accent);background:var(--accent-soft);color:var(--accent);"' : '';
         var titleAttr = isOvr ? 'この曲だけの上書きコード（タップで入力）' : 'カスタム辞書に登録済み（タップで入力）';
         var badge = isOvr ? '<span style="font-size:9.5px;opacity:0.85;margin-left:2px;">曲</span>' : '';
         return '<button type="button" class="pad-btn"' + sty + ' title="' + titleAttr + '" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + badge + '</button>';
       }).join("");
-      var extraQuick = recentChords.concat(usedInSong).filter(function (v, idx, arr) {
-        return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1 && registeredChords.indexOf(v) === -1;
-      }).slice(0, 8);
+
+      var curSlotHtml;
+      if (isSplit) {
+        curSlotHtml = curM.chords.map(function (ch, hi) {
+          var isSp = u.isSpecialChord(ch);
+          var ms = !isSp && !store.resolveChord(ch, song);
+          var cls = "cp-cur-half" + (hi === selHIdx ? " active" : "") + (isSp ? " is-special" : "") + (ms ? " is-missing" : "");
+          return '<button type="button" class="' + cls + '" data-cp-half="' + hi + '">' +
+            '<span class="cp-half-lbl">' + (hi === 0 ? "前半" : "後半") + '</span>' +
+            '<b>' + u.esc(u.displayChordName(ch)) + (ms ? " ?" : "") + '</b></button>';
+        }).join("");
+      } else {
+        var singleCls = "cp-cur-slot" + (curIsSpec ? " is-special" : "") + (curMissing ? " is-missing" : "");
+        curSlotHtml = '<span class="' + singleCls + '">' + u.esc(u.displayChordName(curChord)) + (curMissing ? " ?" : "") + '</span>';
+      }
+
+      var prevTextHtml = justFilled
+        ? '<span class="cp-trail-prev cp-pulse">✓ 入力: ' + u.esc(slotLabel(sec, lastFilled)) + '</span>'
+        : (prevPos ? '<span class="cp-trail-prev">直前: ' + u.esc(slotLabel(sec, prevPos)) + '</span>' : '<span class="cp-trail-prev">先頭の小節です</span>');
+
+      var nextTextHtml = nextPos.willAppend
+        ? '<span class="cp-trail-next">次: 新規小節を自動追加</span>'
+        : '<span class="cp-trail-next">次: ' + u.esc(slotLabel(sec, nextPos)) + '</span>';
+
+      var missingBarHtml = curMissing
+        ? '<div class="cp-missing-bar">' +
+          '<span>「<strong>' + u.esc(curChord) + '</strong>」は未登録です</span>' +
+          '<button type="button" class="btn btn-danger btn-xs" id="cp-reg-cur">' + u.esc(curChord) + ' を登録</button>' +
+          '</div>'
+        : "";
+
+      chordPopupEl.innerHTML =
+        '<div class="chord-popup-sheet" role="dialog" aria-modal="true" aria-label="コード入力">' +
+        '<div class="cp-header">' +
+        '<div class="cp-header-meta">' +
+        '<span class="cp-pos">' + u.esc(sec.name || ("Sec" + (activeSecIdx + 1))) + ' · ' + (selMIdx + 1) + '小節目' +
+        (isSplit ? '（' + (selHIdx === 0 ? "前半" : "後半") + '）' : '') + '</span>' +
+        '<span class="cp-mode-badge">連続入力</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-xs" id="cp-close">完了</button>' +
+        '</div>' +
+
+        '<div class="cp-context">' +
+        '<div class="cp-nav-row">' +
+        '<button type="button" class="cp-nav-btn" id="cp-prev"' + (prevPos ? '' : ' disabled') + '>‹ 前</button>' +
+        '<div class="cp-cur-wrap">' + curSlotHtml + '</div>' +
+        '<button type="button" class="cp-nav-btn" id="cp-next">' + (nextPos.willAppend ? '+小節 ›' : '次 ›') + '</button>' +
+        '</div>' +
+        '<div class="cp-trail-row">' + prevTextHtml + nextTextHtml + '</div>' +
+        renderBuilderStrokePreview(curM.stroke) +
+        '</div>' +
+
+        missingBarHtml +
+
+        '<div class="cp-body">' +
+        '<div class="cp-group">' +
+        '<span class="cp-group-label">' + (cd.playKey ? 'Play ' + u.esc(cd.playKey) : '基本コード') + '</span>' +
+        '<div class="cp-pad-wrap">' +
+        cd.keyPal.map(function (c) {
+          return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>';
+        }).join("") +
+        '</div>' +
+        '</div>' +
+
+        '<div class="cp-group">' +
+        '<span class="cp-group-label">登録済み</span>' +
+        '<div class="cp-pad-wrap">' +
+        regPadBtns +
+        '<button type="button" class="pad-btn action" id="cp-add-chord" title="新しいコードの押さえ方を登録">＋ 新規コード登録</button>' +
+        '</div>' +
+        '</div>' +
+
+        (cd.extraQuick.length ? (
+          '<div class="cp-group">' +
+          '<span class="cp-group-label">最近/使用中</span>' +
+          '<div class="cp-pad-wrap">' +
+          cd.extraQuick.map(function (c) {
+            return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>';
+          }).join("") +
+          '</div>' +
+          '</div>'
+        ) : "") +
+
+        '<div class="cp-group">' +
+        '<span class="cp-group-label">ルート</span>' +
+        '<div class="cp-pad-wrap">' +
+        u.NOTES.map(function (n) {
+          return '<button type="button" class="pad-btn' + (builderRoot === n ? " active" : "") + '" data-root="' + n + '">' + n + '</button>';
+        }).join("") +
+        '</div>' +
+        '</div>' +
+
+        (builderRoot ? (
+          '<div class="cp-group">' +
+          '<span class="cp-group-label">' + u.esc(builderRoot) + ' の種類</span>' +
+          '<div class="cp-pad-wrap">' +
+          QUALS.map(function (q) {
+            return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(builderRoot + q.q) + '">' + u.esc(builderRoot + q.q) + '</button>';
+          }).join("") +
+          '</div>' +
+          '</div>'
+        ) : "") +
+
+        '<div class="cp-group cp-group-sep">' +
+        '<span class="cp-group-label">特殊</span>' +
+        '<div class="cp-pad-wrap">' +
+        '<button type="button" class="pad-btn special" data-put-chord="' + u.REST + '">休 (N.C.)</button>' +
+        '<button type="button" class="pad-btn special" data-put-chord="' + u.EMPTY + '">空白</button>' +
+        '<button type="button" class="pad-btn special" data-put-chord="' + u.CONT + '">継続 (―)</button>' +
+        '</div>' +
+        '</div>' +
+
+        '<div class="cp-group">' +
+        '<span class="cp-group-label">小節操作</span>' +
+        '<div class="cp-pad-wrap">' +
+        '<button type="button" class="pad-btn action" id="cp-toggle-split">' + (isSplit ? "1つに結合" : "2拍に分割") + '</button>' +
+        '<button type="button" class="pad-btn action" id="cp-back-slot"' + (prevPos ? '' : ' disabled') + '>⌫ 戻る</button>' +
+        '<button type="button" class="pad-btn action" id="cp-ins-before">前に挿入</button>' +
+        '<button type="button" class="pad-btn action" id="cp-ins-after">後ろに挿入</button>' +
+        '<button type="button" class="pad-btn action" id="cp-dup-row">行(4小節)複製</button>' +
+        '<button type="button" class="pad-btn action" style="color:var(--danger);" id="cp-del-m">小節削除</button>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>';
+
+      var newBody = chordPopupEl.querySelector(".cp-body");
+      if (newBody && prevScrollTop > 0) newBody.scrollTop = prevScrollTop;
+
+      chordPopupEl.querySelector("#cp-close").addEventListener("click", closeChordPopup);
+      chordPopupEl.querySelector("#cp-prev").addEventListener("click", function () {
+        lastFilled = null;
+        if (stepBackSlot()) {
+          render();
+          renderChordPopup();
+          scrollSelectedSlotIntoView();
+        }
+      });
+      chordPopupEl.querySelector("#cp-next").addEventListener("click", function () {
+        lastFilled = null;
+        advanceSelection();
+        render();
+        renderChordPopup();
+        scrollSelectedSlotIntoView();
+      });
+      chordPopupEl.querySelectorAll("[data-cp-half]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          lastFilled = null;
+          selHIdx = parseInt(btn.getAttribute("data-cp-half"), 10);
+          render();
+          renderChordPopup();
+        });
+      });
+
+      var regCurBtn = chordPopupEl.querySelector("#cp-reg-cur");
+      if (regCurBtn) {
+        regCurBtn.addEventListener("click", function () {
+          launchChordModal(curChord);
+        });
+      }
+      var addChordBtn = chordPopupEl.querySelector("#cp-add-chord");
+      if (addChordBtn) {
+        addChordBtn.addEventListener("click", function () {
+          launchChordModal("", "global");
+        });
+      }
+
+      chordPopupEl.querySelectorAll("[data-put-chord]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          putChord(btn.getAttribute("data-put-chord"));
+        });
+      });
+      chordPopupEl.querySelectorAll("[data-root]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var r = btn.getAttribute("data-root");
+          builderRoot = (builderRoot === r) ? null : r;
+          renderChordPopup();
+        });
+      });
+
+      chordPopupEl.querySelector("#cp-toggle-split").addEventListener("click", function () {
+        var m = sec.measures[selMIdx];
+        lastFilled = null;
+        if (m.chords.length === 2) {
+          m.chords = [m.chords[0]];
+          selHIdx = 0;
+        } else {
+          m.chords = [m.chords[0], u.EMPTY];
+          selHIdx = (m.chords[0] === u.EMPTY) ? 0 : 1;
+        }
+        render();
+        renderChordPopup();
+      });
+      chordPopupEl.querySelector("#cp-back-slot").addEventListener("click", function () {
+        lastFilled = null;
+        if (stepBackSlot()) {
+          render();
+          renderChordPopup();
+          scrollSelectedSlotIntoView();
+        }
+      });
+      chordPopupEl.querySelector("#cp-ins-before").addEventListener("click", function () {
+        var p = u.getPresetById(getSectionStrokePresetId(sec), store.getStrokePresets());
+        sec.measures.splice(selMIdx, 0, applyPresetToNewMeasure(sec, selMIdx, p));
+        selHIdx = 0;
+        lastFilled = null;
+        render();
+        renderChordPopup();
+        scrollSelectedSlotIntoView();
+      });
+      chordPopupEl.querySelector("#cp-ins-after").addEventListener("click", function () {
+        var p = u.getPresetById(getSectionStrokePresetId(sec), store.getStrokePresets());
+        sec.measures.splice(selMIdx + 1, 0, applyPresetToNewMeasure(sec, selMIdx + 1, p));
+        selMIdx++;
+        selHIdx = 0;
+        lastFilled = null;
+        render();
+        renderChordPopup();
+        scrollSelectedSlotIntoView();
+      });
+      chordPopupEl.querySelector("#cp-dup-row").addEventListener("click", function () {
+        var rowStart = Math.floor(selMIdx / 4) * 4;
+        var rowSlice = sec.measures.slice(rowStart, rowStart + 4).map(function (mm) {
+          var c = u.deepClone(mm); c.id = u.uid("m"); return c;
+        });
+        Array.prototype.splice.apply(sec.measures, [rowStart + rowSlice.length, 0].concat(rowSlice));
+        lastFilled = null;
+        toast(rowSlice.length + "小節を複製しました");
+        render();
+        renderChordPopup();
+      });
+      chordPopupEl.querySelector("#cp-del-m").addEventListener("click", function () {
+        if (sec.measures.length <= 1) { toast("最後の1小節は削除できません"); return; }
+        sec.measures.splice(selMIdx, 1);
+        selMIdx = Math.max(0, Math.min(selMIdx, sec.measures.length - 1));
+        selHIdx = 0;
+        lastFilled = null;
+        render();
+        renderChordPopup();
+        scrollSelectedSlotIntoView();
+      });
+    }
+
+    function render() {
+      var modalBody = $("modal-body");
+      var prevModalScroll = modalBody ? modalBody.scrollTop : 0;
+
+      var allPresets = store.getStrokePresets();
+      var sec = song.sections[activeSecIdx] || song.sections[0];
+      if (selMIdx >= sec.measures.length) selMIdx = Math.max(0, sec.measures.length - 1);
+      if (selHIdx >= sec.measures[selMIdx].chords.length) selHIdx = 0;
+
+      var cd = buildChordData(sec);
+      var playKey = cd.playKey;
+      var missingChords = cd.missingChords;
 
       var currentSecPresetId = secPresetDrafts[sec.id] || getSectionStrokePresetId(sec);
       if (!allPresets.some(function (p) { return p.id === currentSecPresetId; })) {
@@ -632,18 +1060,11 @@ window.GC = window.GC || {};
           '</div>';
       }).join("");
 
-      var missingChords = usedInSong.filter(function (c) { return !store.resolveChord(c, song); });
       var missingBanner = missingChords.length ? (
         '<div style="background:var(--danger-bg);color:var(--danger);padding:6px 8px;border-radius:6px;font-size:11.5px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
         '<span>未登録コードがあります: <strong>' + missingChords.map(u.esc).join(", ") + '</strong></span>' +
         '<button type="button" class="btn btn-danger btn-xs" id="sb-reg-missing">' + u.esc(missingChords[0]) + ' を登録</button></div>'
       ) : "";
-
-      var quals = [
-        { q: "", lbl: "maj" }, { q: "m", lbl: "m" }, { q: "7", lbl: "7" },
-        { q: "maj7", lbl: "M7" }, { q: "m7", lbl: "m7" }, { q: "sus4", lbl: "sus4" },
-        { q: "add9", lbl: "add9" }, { q: "dim", lbl: "dim" }, { q: "m7b5", lbl: "m7b5" }
-      ];
 
       wrap.innerHTML =
         '<div class="form-grid">' +
@@ -694,50 +1115,12 @@ window.GC = window.GC || {};
         '</div>' +
 
         missingBanner +
-        '<div class="builder-grid">' + gridHtml + '</div>' +
-
-        '<div class="chord-pad">' +
-        '<div class="pad-row">' +
-        '<span class="pad-row-label">' + (playKey ? 'Play ' + u.esc(playKey) : '基本コード') + '</span>' +
-        keyPal.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
-        '</div>' +
-        '<div class="pad-row">' +
-        '<span class="pad-row-label">登録済み</span>' +
-        regPadBtns +
-        '<button type="button" class="pad-btn action" id="sb-add-chord" title="新しいコードの押さえ方を登録">＋ 新規コード登録</button>' +
-        '</div>' +
-        (extraQuick.length ? (
-          '<div class="pad-row"><span class="pad-row-label">最近/使用中</span>' +
-          extraQuick.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
-          '</div>'
-        ) : "") +
-        '<div class="pad-row">' +
-        '<span class="pad-row-label">ルート</span>' +
-        u.NOTES.map(function (n) {
-          return '<button type="button" class="pad-btn' + (builderRoot === n ? " active" : "") + '" data-root="' + n + '">' + n + '</button>';
-        }).join("") +
-        '</div>' +
-        (builderRoot ? (
-          '<div class="pad-row">' +
-          '<span class="pad-row-label">' + builderRoot + ' の種類</span>' +
-          quals.map(function (q) {
-            return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(builderRoot + q.q) + '">' + u.esc(builderRoot + q.q) + '</button>';
-          }).join("") +
-          '</div>'
-        ) : "") +
-        '<div class="pad-row" style="border-top:1px solid var(--border);padding-top:6px;">' +
-        '<span class="pad-row-label">特殊/操作</span>' +
-        '<button type="button" class="pad-btn special" data-put-chord="' + u.REST + '">休 (N.C.)</button>' +
-        '<button type="button" class="pad-btn special" data-put-chord="' + u.EMPTY + '">空白</button>' +
-        '<button type="button" class="pad-btn special" data-put-chord="' + u.CONT + '">継続 (―)</button>' +
-        '<button type="button" class="pad-btn action" id="sb-toggle-split">' + (sec.measures[selMIdx].chords.length === 2 ? "1つに結合" : "2拍に分割") + '</button>' +
-        '<button type="button" class="pad-btn action" id="sb-back-slot">⌫ 戻る</button>' +
-        '<button type="button" class="pad-btn action" id="sb-ins-before">前に挿入</button>' +
-        '<button type="button" class="pad-btn action" id="sb-ins-after">後ろに挿入</button>' +
-        '<button type="button" class="pad-btn action" id="sb-dup-row">行(4小節)複製</button>' +
-        '<button type="button" class="pad-btn action" style="color:var(--danger);" id="sb-del-m">小節削除</button>' +
-        '</div>' +
+        '<div class="sb-hint-bar">小節をタップするとコード入力ポップアップが開きます（選んだまま連続入力できます）</div>' +
+        '<div class="builder-grid">' + gridHtml +
+        '<button type="button" class="b-measure b-measure-add" id="sb-add-m" title="末尾に小節を追加"><span>＋ 小節追加</span></button>' +
         '</div>';
+
+      if (modalBody && prevModalScroll > 0) modalBody.scrollTop = prevModalScroll;
 
       // Bind metadata
       wrap.querySelector("#sb-title").addEventListener("input", function (e) { song.title = e.target.value; });
@@ -752,9 +1135,9 @@ window.GC = window.GC || {};
         if (prevId === nextId) return;
         song.defaultStrokePresetId = nextId;
 
-        var allPresets = store.getStrokePresets();
-        var prevP = u.getPresetById(prevId, allPresets);
-        var nextP = u.getPresetById(nextId, allPresets);
+        var allPresetsNow = store.getStrokePresets();
+        var prevP = u.getPresetById(prevId, allPresetsNow);
+        var nextP = u.getPresetById(nextId, allPresetsNow);
         if (!prevP || !nextP) {
           render();
           return;
@@ -840,6 +1223,7 @@ window.GC = window.GC || {};
         btn.addEventListener("click", function () {
           activeSecIdx = parseInt(btn.getAttribute("data-sec-tab"), 10);
           selMIdx = 0; selHIdx = 0;
+          lastFilled = null;
           render();
         });
       });
@@ -856,6 +1240,7 @@ window.GC = window.GC || {};
         song.sections.push(newSec);
         activeSecIdx = song.sections.length - 1;
         selMIdx = 0; selHIdx = 0;
+        lastFilled = null;
         render();
       });
 
@@ -893,6 +1278,7 @@ window.GC = window.GC || {};
         song.sections[activeSecIdx - 1] = sec;
         song.sections[activeSecIdx] = tmp;
         activeSecIdx--;
+        lastFilled = null;
         render();
       });
       wrap.querySelector("#sb-sec-right").addEventListener("click", function () {
@@ -901,6 +1287,7 @@ window.GC = window.GC || {};
         song.sections[activeSecIdx + 1] = sec;
         song.sections[activeSecIdx] = tmp;
         activeSecIdx++;
+        lastFilled = null;
         render();
       });
       wrap.querySelector("#sb-sec-dup").addEventListener("click", function () {
@@ -910,6 +1297,7 @@ window.GC = window.GC || {};
         copy.measures.forEach(function (m) { m.id = u.uid("m"); });
         song.sections.splice(activeSecIdx + 1, 0, copy);
         activeSecIdx++;
+        lastFilled = null;
         render();
       });
       wrap.querySelector("#sb-sec-tr-dup").addEventListener("click", function () {
@@ -923,6 +1311,7 @@ window.GC = window.GC || {};
         });
         song.sections.splice(activeSecIdx + 1, 0, copy);
         activeSecIdx++;
+        lastFilled = null;
         toast((semi > 0 ? "+" : "") + semi + "半音で複製しました");
         render();
       });
@@ -933,121 +1322,49 @@ window.GC = window.GC || {};
           song.sections.splice(activeSecIdx, 1);
           activeSecIdx = Math.max(0, activeSecIdx - 1);
           selMIdx = 0; selHIdx = 0;
+          lastFilled = null;
           render();
         });
       });
 
-      // Missing chord button
+      // Missing chord button (banner)
       var regBtn = wrap.querySelector("#sb-reg-missing");
       if (regBtn) {
         regBtn.addEventListener("click", function () {
-          openChordModal(missingChords[0], song, function (savedName) {
-            if (savedName && !u.isSpecialChord(savedName)) {
-              recentChords = [savedName].concat(recentChords.filter(function (x) { return x !== savedName; })).slice(0, 8);
-            }
-            showEditorModal();
-          }, {
-            skipPersist: true,
-            onCancel: showEditorModal
-          });
+          launchChordModal(missingChords[0]);
         });
       }
 
-      // New chord registration button
-      var addChordBtn = wrap.querySelector("#sb-add-chord");
-      if (addChordBtn) {
-        addChordBtn.addEventListener("click", function () {
-          openChordModal("", song, function (savedName) {
-            if (savedName && !u.isSpecialChord(savedName)) {
-              recentChords = [savedName].concat(recentChords.filter(function (x) { return x !== savedName; })).slice(0, 8);
-            }
-            showEditorModal();
-          }, {
-            skipPersist: true,
-            defaultSaveTarget: "global",
-            onCancel: showEditorModal
-          });
-        });
-      }
-
-      // Measure grid slots
+      // Measure grid slots -> select & open continuous chord input popup
       wrap.querySelectorAll("[data-b-m]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           selMIdx = parseInt(btn.getAttribute("data-b-m"), 10);
           selHIdx = parseInt(btn.getAttribute("data-b-h"), 10);
+          lastFilled = null;
           render();
+          openChordPopup();
         });
       });
 
-      // Chord buttons
-      wrap.querySelectorAll("[data-put-chord]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          putChord(btn.getAttribute("data-put-chord"));
-        });
-      });
-      wrap.querySelectorAll("[data-root]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          var r = btn.getAttribute("data-root");
-          builderRoot = (builderRoot === r) ? null : r;
-          render();
-        });
-      });
-
-      // Special actions
-      wrap.querySelector("#sb-toggle-split").addEventListener("click", function () {
-        var m = sec.measures[selMIdx];
-        if (m.chords.length === 2) {
-          m.chords = [m.chords[0]];
+      // Quick add measure button at the end of grid
+      var addMBtn = wrap.querySelector("#sb-add-m");
+      if (addMBtn) {
+        addMBtn.addEventListener("click", function () {
+          var p = u.getPresetById(getSectionStrokePresetId(sec), store.getStrokePresets());
+          sec.measures.push(applyPresetToNewMeasure(sec, sec.measures.length, p));
+          selMIdx = sec.measures.length - 1;
           selHIdx = 0;
-        } else {
-          m.chords = [m.chords[0], u.EMPTY];
-          selHIdx = 1;
-        }
-        render();
-      });
-      wrap.querySelector("#sb-back-slot").addEventListener("click", function () {
-        if (selHIdx === 1) { selHIdx = 0; }
-        else if (selMIdx > 0) {
-          selMIdx--;
-          selHIdx = sec.measures[selMIdx].chords.length - 1;
-        }
-        render();
-      });
-      wrap.querySelector("#sb-ins-before").addEventListener("click", function () {
-        var p = u.getPresetById(getSectionStrokePresetId(sec), store.getStrokePresets());
-        sec.measures.splice(selMIdx, 0, applyPresetToNewMeasure(sec, selMIdx, p));
-        selHIdx = 0;
-        render();
-      });
-      wrap.querySelector("#sb-ins-after").addEventListener("click", function () {
-        var p = u.getPresetById(getSectionStrokePresetId(sec), store.getStrokePresets());
-        sec.measures.splice(selMIdx + 1, 0, applyPresetToNewMeasure(sec, selMIdx + 1, p));
-        selMIdx++;
-        selHIdx = 0;
-        render();
-      });
-      wrap.querySelector("#sb-dup-row").addEventListener("click", function () {
-        var rowStart = Math.floor(selMIdx / 4) * 4;
-        var rowSlice = sec.measures.slice(rowStart, rowStart + 4).map(function (mm) {
-          var c = u.deepClone(mm); c.id = u.uid("m"); return c;
+          lastFilled = null;
+          render();
+          scrollSelectedSlotIntoView();
         });
-        Array.prototype.splice.apply(sec.measures, [rowStart + rowSlice.length, 0].concat(rowSlice));
-        toast(rowSlice.length + "小節を複製しました");
-        render();
-      });
-      wrap.querySelector("#sb-del-m").addEventListener("click", function () {
-        if (sec.measures.length <= 1) { toast("最後の1小節は削除できません"); return; }
-        sec.measures.splice(selMIdx, 1);
-        selMIdx = Math.max(0, Math.min(selMIdx, sec.measures.length - 1));
-        selHIdx = 0;
-        render();
-      });
+      }
     }
 
     function showEditorModal() {
       render();
       openModal(
-        isNew ? "新規曲を作成（コードボタン入力）" : "曲設定・コード編集",
+        isNew ? "新規曲を作成（コード入力）" : "曲設定・コード編集",
         wrap,
         [
           { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
@@ -1064,8 +1381,16 @@ window.GC = window.GC || {};
             }
           }
         ],
-        "modal-xl"
+        "modal-xl",
+        function () {
+          if (!temporarilyLeavingEditor) destroyChordPopup();
+        }
       );
+      if (reopenPopupAfterChordModal) {
+        reopenPopupAfterChordModal = false;
+        temporarilyLeavingEditor = false;
+        openChordPopup();
+      }
     }
 
     showEditorModal();
