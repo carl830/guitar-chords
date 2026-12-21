@@ -175,11 +175,14 @@ window.GC = window.GC || {};
   // 1. CHORD REGISTRAR / SONG OVERRIDE MODAL
   // =====================================================================
   function openChordModal(initialName, targetSong, onSaved, opts) {
-    opts = opts || {}; // { skipPersist: boolean, onCancel: function }
+    opts = opts || {}; // { skipPersist: boolean, onCancel: function, defaultSaveTarget: "song"|"global" }
     var handled = false;
     var normName = u.normalizeChordName(initialName || "");
     var existing = normName ? store.resolveChord(normName, targetSong) : null;
     var builtIn = normName && window.GC_DEFAULT_CHORDS ? window.GC_DEFAULT_CHORDS[normName] : null;
+    var defaultSaveTarget = targetSong
+      ? ((opts.defaultSaveTarget === "global" || opts.defaultSaveTarget === "song") ? opts.defaultSaveTarget : "song")
+      : "global";
 
     var draft = {
       name: normName,
@@ -187,7 +190,7 @@ window.GC = window.GC || {};
       baseFret: (existing && existing.baseFret) ? existing.baseFret : 1,
       label: (existing && existing.label) ? existing.label : "",
       barre: (existing && existing.barre) ? u.deepClone(existing.barre) : null,
-      saveTarget: targetSong ? "song" : "global"
+      saveTarget: defaultSaveTarget
     };
 
     var wrap = document.createElement("div");
@@ -556,8 +559,24 @@ window.GC = window.GC || {};
       var playKey = u.getPlayKey(song.key, sec.capo || 0);
       var keyPal = u.KEY_PALETTES[playKey || song.key] || u.KEY_PALETTES["G"];
       var usedInSong = collectSongChords();
+      var overrideMap = (song.chordOverrides && typeof song.chordOverrides === "object") ? song.chordOverrides : {};
+      var globalMap = (store && typeof store.getCustomChords === "function") ? (store.getCustomChords() || {}) : {};
+      var overrideNames = Object.keys(overrideMap).filter(function (nm) {
+        return Object.prototype.hasOwnProperty.call(overrideMap, nm) && nm && overrideMap[nm] && !u.isSpecialChord(nm);
+      }).sort();
+      var globalNames = Object.keys(globalMap).filter(function (nm) {
+        return Object.prototype.hasOwnProperty.call(globalMap, nm) && nm && globalMap[nm] && !u.isSpecialChord(nm) && !Object.prototype.hasOwnProperty.call(overrideMap, nm);
+      }).sort();
+      var registeredChords = overrideNames.concat(globalNames);
+      var regPadBtns = registeredChords.map(function (c) {
+        var isOvr = Object.prototype.hasOwnProperty.call(overrideMap, c);
+        var sty = isOvr ? ' style="border-color:var(--accent);background:var(--accent-soft);color:var(--accent);"' : '';
+        var titleAttr = isOvr ? 'この曲だけの上書きコード（タップで入力）' : 'カスタム辞書に登録済み（タップで入力）';
+        var badge = isOvr ? '<span style="font-size:9.5px;opacity:0.85;margin-left:2px;">曲</span>' : '';
+        return '<button type="button" class="pad-btn"' + sty + ' title="' + titleAttr + '" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + badge + '</button>';
+      }).join("");
       var extraQuick = recentChords.concat(usedInSong).filter(function (v, idx, arr) {
-        return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1;
+        return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1 && registeredChords.indexOf(v) === -1;
       }).slice(0, 8);
 
       var hasSelectedSecPreset = allPresets.some(function (p) { return p.id === selectedSecPresetId; });
@@ -670,6 +689,11 @@ window.GC = window.GC || {};
         '<div class="pad-row">' +
         '<span class="pad-row-label">' + (playKey ? 'Play ' + u.esc(playKey) : '基本コード') + '</span>' +
         keyPal.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
+        '</div>' +
+        '<div class="pad-row">' +
+        '<span class="pad-row-label">登録済み</span>' +
+        regPadBtns +
+        '<button type="button" class="pad-btn action" id="sb-add-chord" title="新しいコードの押さえ方を登録">＋ 新規コード登録</button>' +
         '</div>' +
         (extraQuick.length ? (
           '<div class="pad-row"><span class="pad-row-label">最近/使用中</span>' +
@@ -878,10 +902,30 @@ window.GC = window.GC || {};
       var regBtn = wrap.querySelector("#sb-reg-missing");
       if (regBtn) {
         regBtn.addEventListener("click", function () {
-          openChordModal(missingChords[0], song, function () {
+          openChordModal(missingChords[0], song, function (savedName) {
+            if (savedName && !u.isSpecialChord(savedName)) {
+              recentChords = [savedName].concat(recentChords.filter(function (x) { return x !== savedName; })).slice(0, 8);
+            }
             showEditorModal();
           }, {
             skipPersist: true,
+            onCancel: showEditorModal
+          });
+        });
+      }
+
+      // New chord registration button
+      var addChordBtn = wrap.querySelector("#sb-add-chord");
+      if (addChordBtn) {
+        addChordBtn.addEventListener("click", function () {
+          openChordModal("", song, function (savedName) {
+            if (savedName && !u.isSpecialChord(savedName)) {
+              recentChords = [savedName].concat(recentChords.filter(function (x) { return x !== savedName; })).slice(0, 8);
+            }
+            showEditorModal();
+          }, {
+            skipPersist: true,
+            defaultSaveTarget: "global",
             onCancel: showEditorModal
           });
         });
