@@ -471,6 +471,37 @@ window.GC = window.GC || {};
     var selHIdx = 0;
     var builderRoot = null;
     var recentChords = [];
+    var manualStrokeSecs = {};
+    var selectedSecPresetId = song.defaultStrokePresetId || (presetList[0] && presetList[0].id) || "8beat_royal";
+    var secPresetTouched = false;
+
+    function sameStrokeArr(a, b) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+      }
+      return true;
+    }
+
+    function applyPresetToNewMeasure(sec, idx, preset) {
+      if (!preset) return makeMeasure([u.EMPTY], null);
+      var pat = (preset.pattern2 && idx % 2 === 1) ? preset.pattern2 : preset.pattern;
+      return makeMeasure([u.EMPTY], { pattern: pat });
+    }
+
+    function renderBuilderStrokePreview(strokeArr) {
+      var stArr = (Array.isArray(strokeArr) && strokeArr.length) ? strokeArr : ["D", ".", "D", "U", ".", "U", "D", "U"];
+      var res = stArr.length === 16 ? 16 : 8;
+      var html = "";
+      for (var i = 0; i < res; i++) {
+        var key = stArr[i] || ".";
+        var info = u.STROKE_MAP[key] || u.STROKE_MAP["."];
+        var isBeatStart = (res === 16) ? (i > 0 && i % 4 === 0) : (i > 0 && i % 2 === 0);
+        var cls = "b-sp-cell " + info.cls + (isBeatStart ? " beat-start" : "");
+        html += '<span class="' + cls + '">' + info.sym + '</span>';
+      }
+      return '<div class="b-stroke-preview' + (res === 16 ? " res-16" : "") + '" aria-label="ストロークプレビュー">' + html + '</div>';
+    }
     var wrap = document.createElement("div");
 
     function collectSongChords() {
@@ -499,7 +530,7 @@ window.GC = window.GC || {};
       } else {
         // Automatically append a new empty measure if user fills the last slot!
         var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
-        sec.measures.push(makeMeasure([u.EMPTY], p));
+        sec.measures.push(applyPresetToNewMeasure(sec, sec.measures.length, p));
         selMIdx = sec.measures.length - 1;
       }
     }
@@ -529,10 +560,17 @@ window.GC = window.GC || {};
         return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1;
       }).slice(0, 8);
 
+      var hasSelectedSecPreset = allPresets.some(function (p) { return p.id === selectedSecPresetId; });
+      if (!hasSelectedSecPreset) {
+        selectedSecPresetId = allPresets.some(function (p) { return p.id === song.defaultStrokePresetId; })
+          ? song.defaultStrokePresetId
+          : (allPresets[0] ? allPresets[0].id : "8beat_royal");
+      }
+
       var presetOpts = allPresets.map(function (p) {
         var tag = p.category === "マイプリセット" ? "★ " : (p.resolution === 16 ? "[16] " : "[8] ");
         var altTag = (p.pattern2 && p.name.indexOf("2小節") === -1) ? " [2小節]" : "";
-        return '<option value="' + u.esc(p.id) + '">' + tag + u.esc(p.name) + altTag + '</option>';
+        return '<option value="' + u.esc(p.id) + '"' + (selectedSecPresetId === p.id ? " selected" : "") + '>' + tag + u.esc(p.name) + altTag + '</option>';
       }).join("");
 
       var defPresetOpts = allPresets.map(function (p) {
@@ -555,9 +593,12 @@ window.GC = window.GC || {};
           return '<button type="button" class="' + cls + '" data-b-m="' + mi + '" data-b-h="' + hi + '">' +
             u.esc(u.displayChordName(c)) + (missing ? " ?" : "") + '</button>';
         }).join("");
+        var stLen = (Array.isArray(m.stroke) && m.stroke.length === 16) ? 16 : 8;
+        var headRight = (m.chords.length === 2 ? "2拍×2・" : "") + stLen + "b";
         return '<div class="b-measure">' +
-          '<div class="b-measure-head"><span>' + (mi + 1) + '小節</span><span>' + (m.chords.length === 2 ? "2拍×2" : (m.stroke.length === 16 ? "16b" : "8b")) + '</span></div>' +
+          '<div class="b-measure-head"><span>' + (mi + 1) + '小節</span><span>' + headRight + '</span></div>' +
           '<div class="b-slots">' + slotsHtml + '</div>' +
+          renderBuilderStrokePreview(m.stroke) +
           '</div>';
       }).join("");
 
@@ -670,7 +711,39 @@ window.GC = window.GC || {};
         song.bpm = Math.min(260, Math.max(30, parseInt(e.target.value, 10) || 100));
       });
       wrap.querySelector("#sb-key").addEventListener("change", function (e) { song.key = e.target.value; render(); });
-      wrap.querySelector("#sb-def-stroke").addEventListener("change", function (e) { song.defaultStrokePresetId = e.target.value; });
+      wrap.querySelector("#sb-def-stroke").addEventListener("change", function (e) {
+        var prevId = song.defaultStrokePresetId;
+        var nextId = e.target.value;
+        if (prevId === nextId) return;
+        song.defaultStrokePresetId = nextId;
+        if (!secPresetTouched) selectedSecPresetId = nextId;
+        if (!isNew) {
+          if (!secPresetTouched) render();
+          return;
+        }
+
+        var allPresets = store.getStrokePresets();
+        var prevP = u.getPresetById(prevId, allPresets);
+        var nextP = u.getPresetById(nextId, allPresets);
+        if (!prevP || !nextP) return;
+        var updatedCount = 0;
+
+        song.sections.forEach(function (s) {
+          if (manualStrokeSecs[s.id]) return;
+          s.measures.forEach(function (m, i) {
+            var prevPat = (prevP.pattern2 && i % 2 === 1) ? prevP.pattern2 : prevP.pattern;
+            if (prevPat && sameStrokeArr(m.stroke, prevPat)) {
+              m.stroke = (nextP.pattern2 && i % 2 === 1) ? nextP.pattern2.slice() : nextP.pattern.slice();
+              updatedCount++;
+            }
+          });
+        });
+
+        if (updatedCount > 0) {
+          toast("「" + nextP.name + "」を" + updatedCount + "小節に反映しました");
+        }
+        render();
+      });
       wrap.querySelector("#sb-lyric-mode").addEventListener("change", function (e) {
         var prevMode = u.normalizeLyricMode(song.lyricMode);
         var nextMode = u.normalizeLyricMode(e.target.value);
@@ -713,6 +786,7 @@ window.GC = window.GC || {};
           bpm: null,
           measures: [makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p)]
         };
+        applyPresetToSection(newSec, p, !!p.pattern2);
         song.sections.push(newSec);
         activeSecIdx = song.sections.length - 1;
         selMIdx = 0; selHIdx = 0;
@@ -733,10 +807,17 @@ window.GC = window.GC || {};
         var v = parseInt(e.target.value, 10);
         sec.bpm = (v >= 30 && v <= 260) ? v : null;
       });
+      wrap.querySelector("#sb-sec-preset").addEventListener("change", function (e) {
+        selectedSecPresetId = e.target.value;
+        secPresetTouched = true;
+      });
       wrap.querySelector("#sb-apply-sec-preset").addEventListener("click", function () {
         var pid = wrap.querySelector("#sb-sec-preset").value;
+        selectedSecPresetId = pid;
+        secPresetTouched = true;
         var p = u.getPresetById(pid, store.getStrokePresets());
         applyPresetToSection(sec, p, !!p.pattern2);
+        manualStrokeSecs[sec.id] = true;
         toast("「" + p.name + "」をセクションに適用しました");
         render();
       });
@@ -760,6 +841,7 @@ window.GC = window.GC || {};
       wrap.querySelector("#sb-sec-dup").addEventListener("click", function () {
         var copy = u.deepClone(sec);
         copy.id = u.uid("sec");
+        if (manualStrokeSecs[sec.id]) manualStrokeSecs[copy.id] = true;
         copy.name = (sec.name || "セクション") + "（コピー）";
         copy.measures.forEach(function (m) { m.id = u.uid("m"); });
         song.sections.splice(activeSecIdx + 1, 0, copy);
@@ -770,6 +852,7 @@ window.GC = window.GC || {};
         var semi = parseInt(wrap.querySelector("#sb-tr-semi").value, 10) || 0;
         var copy = u.deepClone(sec);
         copy.id = u.uid("sec");
+        if (manualStrokeSecs[sec.id]) manualStrokeSecs[copy.id] = true;
         copy.name = (sec.name || "セクション") + " (" + (semi > 0 ? "+" : "") + semi + ")";
         copy.measures.forEach(function (m) {
           m.id = u.uid("m");
@@ -849,13 +932,13 @@ window.GC = window.GC || {};
       });
       wrap.querySelector("#sb-ins-before").addEventListener("click", function () {
         var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
-        sec.measures.splice(selMIdx, 0, makeMeasure([u.EMPTY], p));
+        sec.measures.splice(selMIdx, 0, applyPresetToNewMeasure(sec, selMIdx, p));
         selHIdx = 0;
         render();
       });
       wrap.querySelector("#sb-ins-after").addEventListener("click", function () {
         var p = u.getPresetById(song.defaultStrokePresetId, store.getStrokePresets());
-        sec.measures.splice(selMIdx + 1, 0, makeMeasure([u.EMPTY], p));
+        sec.measures.splice(selMIdx + 1, 0, applyPresetToNewMeasure(sec, selMIdx + 1, p));
         selMIdx++;
         selHIdx = 0;
         render();
