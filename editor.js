@@ -1,16 +1,16 @@
 /* =====================================================================
    ギター弾き語り練習帳 - js/editor.js
    Modals:
-     - Reusable Modal & Confirm dialog
-     - Song Builder (chord button pad, key palette, rest/empty/cont,
-       2-beat split, section duplicate / transpose duplicate, stroke preset apply)
-     - Stroke Editor (8/16 beat toggle, brush palette, built-in & My Presets,
-       range apply, 2-bar alternating apply)
-     - 2-Pane Lyric Editor (1 char=1 beat, space=blank, /=half head,
-       auto bracket/punct grouping, bidirectional scroll sync, overflow sender,
-       unified clear — NO special Intro protection)
-     - Custom Chord Registrar / Song Override & Chord Dictionary Manager
-     - Measure Quick Detail Modal (touch-friendly for narrow iPhone screens)
+   - Reusable Modal & Confirm dialog
+   - Song Builder (chord button pad, key palette, rest/empty/cont,
+     2-beat split, section duplicate / transpose duplicate, stroke preset apply)
+   - Stroke Editor (8/16 beat toggle, brush palette, built-in & My Presets,
+     range apply, 2-bar alternating apply)
+   - 2-Pane Lyric Editor (1 char=1 beat, space=blank, /=half head,
+     auto bracket/punct grouping, bidirectional scroll sync, overflow sender,
+     unified clear — NO special Intro protection)
+   - Custom Chord Registrar / Song Override & Chord Dictionary Manager
+   - Measure Quick Detail Modal (touch-friendly for narrow iPhone screens)
    ===================================================================== */
 window.GC = window.GC || {};
 
@@ -240,29 +240,29 @@ window.GC = window.GC || {};
 
       wrap.innerHTML =
         '<div class="chord-reg-preview" id="cr-preview">' +
-          svg.renderChordSVG(draft.name || "?", draft, { showFretNums: true, showStringNames: true }) +
+        svg.renderChordSVG(draft.name || "?", draft, { showFretNums: true, showStringNames: true }) +
         '</div>' +
         altsHtml +
         '<div class="form-grid">' +
-          '<div class="field"><label>コード名</label><input id="cr-name" class="input" value="' + u.esc(draft.name) + '" placeholder="例: B7 / Dadd9 / F#m"></div>' +
-          '<div class="field"><label>開始フレット</label><select id="cr-base" class="select">' +
-            [1,2,3,4,5,6,7,8,9,10].map(function (n) {
-              return '<option value="' + n + '"' + (draft.baseFret === n ? " selected" : "") + '>' + n + 'fr〜</option>';
-            }).join("") +
-          '</select></div>' +
-          '<div class="field"><label>メモ（任意）</label><input id="cr-label" class="input" value="' + u.esc(draft.label) + '" placeholder="例: 簡単形"></div>' +
-          targetHtml +
+        '<div class="field"><label>コード名</label><input id="cr-name" class="input" value="' + u.esc(draft.name) + '" placeholder="例: B7 / Dadd9 / F#m"></div>' +
+        '<div class="field"><label>開始フレット</label><select id="cr-base" class="select">' +
+        [1,2,3,4,5,6,7,8,9,10].map(function (n) {
+          return '<option value="' + n + '"' + (draft.baseFret === n ? " selected" : "") + '>' + n + 'fr〜</option>';
+        }).join("") +
+        '</select></div>' +
+        '<div class="field"><label>メモ（任意）</label><input id="cr-label" class="input" value="' + u.esc(draft.label) + '" placeholder="例: 簡単形"></div>' +
+        targetHtml +
         '</div>' +
         '<div class="chord-reg-grid">' + rowsHtml + '</div>' +
         '<div style="margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">' +
-          '<label style="display:flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="cr-barre-on"' + (barreChecked ? " checked" : "") + '> バレー（セーハ）を描画</label>' +
-          '<select id="cr-barre-fret" class="select select-sm">' +
-            [0,1,2,3].map(function (c) { var f = draft.baseFret + c; return '<option value="' + f + '"' + (barreFret === f ? " selected" : "") + '>' + f + 'fr</option>'; }).join("") +
-          '</select>' +
-          '<span>6弦側→</span>' +
-          '<select id="cr-barre-from" class="select select-sm">' + [6,5,4,3,2].map(function (s) { return '<option value="' + s + '"' + (barreFrom === s ? " selected" : "") + '>' + s + '弦</option>'; }).join("") + '</select>' +
-          '<span>〜</span>' +
-          '<select id="cr-barre-to" class="select select-sm">' + [5,4,3,2,1].map(function (s) { return '<option value="' + s + '"' + (barreTo === s ? " selected" : "") + '>' + s + '弦</option>'; }).join("") + '</select>' +
+        '<label style="display:flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="cr-barre-on"' + (barreChecked ? " checked" : "") + '> バレー（セーハ）を描画</label>' +
+        '<select id="cr-barre-fret" class="select select-sm">' +
+        [0,1,2,3].map(function (c) { var f = draft.baseFret + c; return '<option value="' + f + '"' + (barreFret === f ? " selected" : "") + '>' + f + 'fr</option>'; }).join("") +
+        '</select>' +
+        '<span>6弦側→</span>' +
+        '<select id="cr-barre-from" class="select select-sm">' + [6,5,4,3,2].map(function (s) { return '<option value="' + s + '"' + (barreFrom === s ? " selected" : "") + '>' + s + '弦</option>'; }).join("") + '</select>' +
+        '<span>〜</span>' +
+        '<select id="cr-barre-to" class="select select-sm">' + [5,4,3,2,1].map(function (s) { return '<option value="' + s + '"' + (barreTo === s ? " selected" : "") + '>' + s + '弦</option>'; }).join("") + '</select>' +
         '</div>';
 
       // Events
@@ -389,7 +389,7 @@ window.GC = window.GC || {};
       var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">' +
         '<span style="font-size:12px;color:var(--text-muted);">自作・変更済みコード（' + names.length + '件）／標準辞書は' + Object.keys(window.GC_DEFAULT_CHORDS || {}).length + '件内蔵</span>' +
         '<button type="button" class="btn btn-primary btn-xs" id="cd-add-new">＋ 新規コード登録</button>' +
-      '</div>';
+        '</div>';
 
       if (!names.length) {
         html += '<p style="font-size:12.5px;color:var(--text-muted);padding:12px;border:1px dashed var(--border);border-radius:6px;text-align:center;">まだカスタム登録されたコードはありません。既存コードを変更するとここに追加されます。</p>';
@@ -398,8 +398,8 @@ window.GC = window.GC || {};
           return '<div class="dict-card">' +
             svg.renderChordSVG(nm, cc[nm], { showFretNums: true }) +
             '<div class="dict-card-actions">' +
-              '<button type="button" class="btn btn-outline btn-xs" data-cd-edit="' + u.esc(nm) + '">編集</button>' +
-              '<button type="button" class="btn btn-danger-outline btn-xs" data-cd-del="' + u.esc(nm) + '">削除</button>' +
+            '<button type="button" class="btn btn-outline btn-xs" data-cd-edit="' + u.esc(nm) + '">編集</button>' +
+            '<button type="button" class="btn btn-danger-outline btn-xs" data-cd-del="' + u.esc(nm) + '">削除</button>' +
             '</div></div>';
         }).join("") + '</div>';
       }
@@ -557,7 +557,7 @@ window.GC = window.GC || {};
         return '<div class="b-measure">' +
           '<div class="b-measure-head"><span>' + (mi + 1) + '小節</span><span>' + (m.chords.length === 2 ? "2拍×2" : (m.stroke.length === 16 ? "16b" : "8b")) + '</span></div>' +
           '<div class="b-slots">' + slotsHtml + '</div>' +
-        '</div>';
+          '</div>';
       }).join("");
 
       var missingChords = usedInSong.filter(function (c) { return !store.resolveChord(c, song); });
@@ -575,88 +575,88 @@ window.GC = window.GC || {};
 
       wrap.innerHTML =
         '<div class="form-grid">' +
-          '<div class="field"><label>曲名</label><input id="sb-title" class="input" value="' + u.esc(song.title) + '" placeholder="例: マリーゴールド"></div>' +
-          '<div class="field"><label>アーティスト</label><input id="sb-artist" class="input" value="' + u.esc(song.artist) + '" placeholder="例: あいみょん"></div>' +
-          '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" class="input" value="' + (song.bpm || 100) + '"></div>' +
-          '<div class="field"><label>キー（パレット切替）</label><select id="sb-key" class="select">' +
-            Object.keys(u.KEY_PALETTES).map(function (k) {
-              return '<option value="' + k + '"' + (song.key === k ? " selected" : "") + '>' + k + '</option>';
-            }).join("") +
-          '</select></div>' +
-          '<div class="field"><label>基本ストローク</label><select id="sb-def-stroke" class="select">' + defPresetOpts + '</select></div>' +
-          '<div class="field"><label>歌詞モード</label><select id="sb-lyric-mode" class="select">' +
-            u.LYRIC_MODES.map(function (lm) {
-              var lbl = lm.id === "single" ? "1拍1文字（標準）" : (lm.id === "multi" ? "複数文字（スペース区切り）" : "英語（スペース区切り・-分割）");
-              return '<option value="' + lm.id + '"' + (song.lyricMode === lm.id ? " selected" : "") + '>' + u.esc(lbl) + '</option>';
-            }).join("") +
-          '</select></div>' +
+        '<div class="field"><label>曲名</label><input id="sb-title" class="input" value="' + u.esc(song.title) + '" placeholder="例: マリーゴールド"></div>' +
+        '<div class="field"><label>アーティスト</label><input id="sb-artist" class="input" value="' + u.esc(song.artist) + '" placeholder="例: あいみょん"></div>' +
+        '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" class="input" value="' + (song.bpm || 100) + '"></div>' +
+        '<div class="field"><label>キー（パレット切替）</label><select id="sb-key" class="select">' +
+        Object.keys(u.KEY_PALETTES).map(function (k) {
+          return '<option value="' + k + '"' + (song.key === k ? " selected" : "") + '>' + k + '</option>';
+        }).join("") +
+        '</select></div>' +
+        '<div class="field"><label>基本ストローク</label><select id="sb-def-stroke" class="select">' + defPresetOpts + '</select></div>' +
+        '<div class="field"><label>歌詞モード</label><select id="sb-lyric-mode" class="select">' +
+        u.LYRIC_MODES.map(function (lm) {
+          var lbl = lm.id === "single" ? "1拍1文字（標準）" : (lm.id === "multi" ? "複数文字（スペース区切り）" : "英語（スペース区切り・-分割）");
+          return '<option value="' + lm.id + '"' + (song.lyricMode === lm.id ? " selected" : "") + '>' + u.esc(lbl) + '</option>';
+        }).join("") +
+        '</select></div>' +
         '</div>' +
 
         '<div class="builder-sec-tabs">' + secTabs + '</div>' +
 
         '<div class="sec-config-bar">' +
-          '<div class="field" style="flex:1;min-width:100px;"><label>セクション名</label><input id="sb-sec-name" class="input" value="' + u.esc(sec.name) + '"></div>' +
-          '<div class="field" style="width:94px;"><label>カポ</label><select id="sb-sec-capo" class="select">' +
-            [0,1,2,3,4,5,6,7,8,9,10,11,12].map(function (c) {
-              return '<option value="' + c + '"' + ((sec.capo || 0) === c ? " selected" : "") + '>' + (c === 0 ? "なし" : "Capo " + c) + '</option>';
-            }).join("") +
-          '</select></div>' +
-          '<div class="field" style="width:82px;"><label>BPM上書</label><input id="sb-sec-bpm" type="number" min="30" max="260" class="input" value="' + (sec.bpm || "") + '" placeholder="基本"></div>' +
-          '<div class="field" style="min-width:155px;"><label>このセクションにストローク適用</label><div style="display:flex;gap:3px;">' +
-            '<select id="sb-sec-preset" class="select select-sm" style="flex:1;">' + presetOpts + '</select>' +
-            '<button type="button" class="btn btn-outline btn-xs" id="sb-apply-sec-preset">適用</button>' +
-          '</div></div>' +
-          '<div style="display:flex;gap:3px;flex-wrap:wrap;width:100%;padding-top:4px;border-top:1px solid var(--border);">' +
-            '<button type="button" class="btn btn-ghost btn-xs" id="sb-sec-left">← 前へ</button>' +
-            '<button type="button" class="btn btn-ghost btn-xs" id="sb-sec-right">次へ →</button>' +
-            '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-dup">複製</button>' +
-            '<select id="sb-tr-semi" class="select select-sm" style="width:auto;padding:2px 4px;font-size:11px;">' +
-              [-2,-1,1,2,3,4,5,6].map(function (st) { return '<option value="' + st + '"' + (st === 2 ? " selected" : "") + '>' + (st > 0 ? "+" + st : st) + '半音</option>'; }).join("") +
-            '</select>' +
-            '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-tr-dup">移調複製</button>' +
-            '<button type="button" class="btn btn-danger-outline btn-xs" id="sb-sec-del">セクション削除</button>' +
-          '</div>' +
+        '<div class="field" style="flex:1;min-width:100px;"><label>セクション名</label><input id="sb-sec-name" class="input" value="' + u.esc(sec.name) + '"></div>' +
+        '<div class="field" style="width:94px;"><label>カポ</label><select id="sb-sec-capo" class="select">' +
+        [0,1,2,3,4,5,6,7,8,9,10,11,12].map(function (c) {
+          return '<option value="' + c + '"' + ((sec.capo || 0) === c ? " selected" : "") + '>' + (c === 0 ? "なし" : "Capo " + c) + '</option>';
+        }).join("") +
+        '</select></div>' +
+        '<div class="field" style="width:82px;"><label>BPM上書</label><input id="sb-sec-bpm" type="number" min="30" max="260" class="input" value="' + (sec.bpm || "") + '" placeholder="基本"></div>' +
+        '<div class="field" style="min-width:155px;"><label>このセクションにストローク適用</label><div style="display:flex;gap:3px;">' +
+        '<select id="sb-sec-preset" class="select select-sm" style="flex:1;">' + presetOpts + '</select>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="sb-apply-sec-preset">適用</button>' +
+        '</div></div>' +
+        '<div style="display:flex;gap:3px;flex-wrap:wrap;width:100%;padding-top:4px;border-top:1px solid var(--border);">' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="sb-sec-left">← 前へ</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="sb-sec-right">次へ →</button>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-dup">複製</button>' +
+        '<select id="sb-tr-semi" class="select select-sm" style="width:auto;padding:2px 4px;font-size:11px;">' +
+        [-2,-1,1,2,3,4,5,6].map(function (st) { return '<option value="' + st + '"' + (st === 2 ? " selected" : "") + '>' + (st > 0 ? "+" + st : st) + '半音</option>'; }).join("") +
+        '</select>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-tr-dup">移調複製</button>' +
+        '<button type="button" class="btn btn-danger-outline btn-xs" id="sb-sec-del">セクション削除</button>' +
+        '</div>' +
         '</div>' +
 
         missingBanner +
         '<div class="builder-grid">' + gridHtml + '</div>' +
 
         '<div class="chord-pad">' +
+        '<div class="pad-row">' +
+        '<span class="pad-row-label">キー ' + u.esc(song.key) + '</span>' +
+        keyPal.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
+        '</div>' +
+        (extraQuick.length ? (
+          '<div class="pad-row"><span class="pad-row-label">最近/使用中</span>' +
+          extraQuick.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
+          '</div>'
+        ) : "") +
+        '<div class="pad-row">' +
+        '<span class="pad-row-label">ルート</span>' +
+        u.NOTES.map(function (n) {
+          return '<button type="button" class="pad-btn' + (builderRoot === n ? " active" : "") + '" data-root="' + n + '">' + n + '</button>';
+        }).join("") +
+        '</div>' +
+        (builderRoot ? (
           '<div class="pad-row">' +
-            '<span class="pad-row-label">キー ' + u.esc(song.key) + '</span>' +
-            keyPal.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
-          '</div>' +
-          (extraQuick.length ? (
-            '<div class="pad-row"><span class="pad-row-label">最近/使用中</span>' +
-            extraQuick.map(function (c) { return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(c) + '">' + u.esc(c) + '</button>'; }).join("") +
-            '</div>'
-          ) : "") +
-          '<div class="pad-row">' +
-            '<span class="pad-row-label">ルート</span>' +
-            u.NOTES.map(function (n) {
-              return '<button type="button" class="pad-btn' + (builderRoot === n ? " active" : "") + '" data-root="' + n + '">' + n + '</button>';
-            }).join("") +
-          '</div>' +
-          (builderRoot ? (
-            '<div class="pad-row">' +
-              '<span class="pad-row-label">' + builderRoot + ' の種類</span>' +
-              quals.map(function (q) {
-                return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(builderRoot + q.q) + '">' + u.esc(builderRoot + q.q) + '</button>';
-              }).join("") +
-            '</div>'
-          ) : "") +
-          '<div class="pad-row" style="border-top:1px solid var(--border);padding-top:6px;">' +
-            '<span class="pad-row-label">特殊/操作</span>' +
-            '<button type="button" class="pad-btn special" data-put-chord="' + u.REST + '">休 (N.C.)</button>' +
-            '<button type="button" class="pad-btn special" data-put-chord="' + u.EMPTY + '">空白</button>' +
-            '<button type="button" class="pad-btn special" data-put-chord="' + u.CONT + '">継続 (―)</button>' +
-            '<button type="button" class="pad-btn action" id="sb-toggle-split">' + (sec.measures[selMIdx].chords.length === 2 ? "1つに結合" : "2拍に分割") + '</button>' +
-            '<button type="button" class="pad-btn action" id="sb-back-slot">⌫ 戻る</button>' +
-            '<button type="button" class="pad-btn action" id="sb-ins-before">前に挿入</button>' +
-            '<button type="button" class="pad-btn action" id="sb-ins-after">後ろに挿入</button>' +
-            '<button type="button" class="pad-btn action" id="sb-dup-row">行(4小節)複製</button>' +
-            '<button type="button" class="pad-btn action" style="color:var(--danger);" id="sb-del-m">小節削除</button>' +
-          '</div>' +
+          '<span class="pad-row-label">' + builderRoot + ' の種類</span>' +
+          quals.map(function (q) {
+            return '<button type="button" class="pad-btn" data-put-chord="' + u.esc(builderRoot + q.q) + '">' + u.esc(builderRoot + q.q) + '</button>';
+          }).join("") +
+          '</div>'
+        ) : "") +
+        '<div class="pad-row" style="border-top:1px solid var(--border);padding-top:6px;">' +
+        '<span class="pad-row-label">特殊/操作</span>' +
+        '<button type="button" class="pad-btn special" data-put-chord="' + u.REST + '">休 (N.C.)</button>' +
+        '<button type="button" class="pad-btn special" data-put-chord="' + u.EMPTY + '">空白</button>' +
+        '<button type="button" class="pad-btn special" data-put-chord="' + u.CONT + '">継続 (―)</button>' +
+        '<button type="button" class="pad-btn action" id="sb-toggle-split">' + (sec.measures[selMIdx].chords.length === 2 ? "1つに結合" : "2拍に分割") + '</button>' +
+        '<button type="button" class="pad-btn action" id="sb-back-slot">⌫ 戻る</button>' +
+        '<button type="button" class="pad-btn action" id="sb-ins-before">前に挿入</button>' +
+        '<button type="button" class="pad-btn action" id="sb-ins-after">後ろに挿入</button>' +
+        '<button type="button" class="pad-btn action" id="sb-dup-row">行(4小節)複製</button>' +
+        '<button type="button" class="pad-btn action" style="color:var(--danger);" id="sb-del-m">小節削除</button>' +
+        '</div>' +
         '</div>';
 
       // Bind metadata
@@ -1041,7 +1041,7 @@ window.GC = window.GC || {};
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
         '<input id="se-mypreset-name" class="input" style="max-width:190px;padding:4px 8px;font-size:12px;" value="' + u.esc(presetNameDraft) + '" placeholder="マイプリセット名">' +
         saveBtnsHtml +
-        '<button type="button" class="btn btn-ghost btn-xs" id="se-reset-bar">' + (twoBarEnabled ? (activeBar + "小節目を王道に戻す") : "8ビート王道に戻す") + '</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="se-reset-bar">' + (twoBarEnabled ? (activeBar + "小節目を8ビートに戻す") : "8ビートに戻す") + '</button>' +
         '</div>' +
         '</div>' +
         presetsHtml +
@@ -1241,7 +1241,7 @@ window.GC = window.GC || {};
         render();
       });
 
-      // Reset active bar to 8beat royal
+      // Reset active bar to 8beat
       wrap.querySelector("#se-reset-bar").addEventListener("click", function () {
         setActiveDraft(["D",".","D","U",".","U","D","U"]);
         render();
@@ -1340,16 +1340,16 @@ window.GC = window.GC || {};
     var wrap = document.createElement("div");
     wrap.innerHTML =
       '<div class="lyric-editor-toolbar">' +
-        '<div class="lyric-mode-switch">' +
-          '<span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">歌詞モード:</span>' +
-          modeBtnsHtml +
-        '</div>' +
-        '<button type="button" class="btn btn-danger-outline btn-xs" id="le-clear-all">歌詞をすべてクリア</button>' +
+      '<div class="lyric-mode-switch">' +
+      '<span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">歌詞モード:</span>' +
+      modeBtnsHtml +
+      '</div>' +
+      '<button type="button" class="btn btn-danger-outline btn-xs" id="le-clear-all">歌詞をすべてクリア</button>' +
       '</div>' +
       '<div class="lyric-mode-hint" id="le-rule-hint">' + getLyricRuleHintHtml(draftMode) + '</div>' +
       '<div class="lyric-editor-layout">' +
-        '<div class="lyric-left-pane" id="le-left"></div>' +
-        '<div class="lyric-right-pane" id="le-right"></div>' +
+      '<div class="lyric-left-pane" id="le-left"></div>' +
+      '<div class="lyric-right-pane" id="le-right"></div>' +
       '</div>';
 
     var leftPane = wrap.querySelector("#le-left");
@@ -1538,7 +1538,7 @@ window.GC = window.GC || {};
         cellsHtml += '<div class="lpc-cell' + (c === 4 ? " half-start" : "") + (caretHere ? " caret-here" : "") + '" data-p-idx="' + idx + '" data-p-slot="' + c + '">' +
           '<div class="lpc-stroke ' + sInfo.cls + '">' + sInfo.sym + '</div>' +
           '<div class="lpc-lyric ' + lCls + '">' + (isSp ? "␣" : u.esc(txt)) + '</div>' +
-        '</div>';
+          '</div>';
       }
 
       rCard.innerHTML =
@@ -1640,7 +1640,7 @@ window.GC = window.GC || {};
       return '<div style="flex:1;min-width:110px;border:1px solid var(--border);border-radius:6px;padding:6px;text-align:center;">' +
         svg.renderChordSVG(c, def, { showFretNums: true, showStringNames: true }) +
         (!u.isSpecialChord(c) ? '<button type="button" class="btn btn-outline btn-xs" style="margin-top:4px;width:100%;" data-md-chord="' + u.esc(c) + '">押さえ方を変更</button>' : '') +
-      '</div>';
+        '</div>';
     }).join("");
 
     var st = meas.stroke || [];
@@ -1655,9 +1655,9 @@ window.GC = window.GC || {};
       '<div style="font-size:11px;color:var(--text-muted);font-weight:700;margin-top:4px;">ストローク（タップで切替）</div>' +
       strokeRow +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' +
-        '<button type="button" class="btn btn-primary btn-xs" id="md-play-here">▶ この小節から追従</button>' +
-        '<button type="button" class="btn btn-outline btn-xs" id="md-open-stroke">ストローク編集を開く</button>' +
-        '<button type="button" class="btn btn-outline btn-xs" id="md-open-lyric">歌詞編集を開く</button>' +
+      '<button type="button" class="btn btn-primary btn-xs" id="md-play-here">▶ この小節から追従</button>' +
+      '<button type="button" class="btn btn-outline btn-xs" id="md-open-stroke">ストローク編集を開く</button>' +
+      '<button type="button" class="btn btn-outline btn-xs" id="md-open-lyric">歌詞編集を開く</button>' +
       '</div>';
 
     wrap.querySelectorAll("[data-md-chord]").forEach(function (btn) {

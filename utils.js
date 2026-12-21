@@ -1,7 +1,7 @@
 /* =====================================================================
    ギター弾き語り練習帳 - js/utils.js
    Utilities: chord transposition, lyric tokenizer (bracket/punct grouping),
-              built-in stroke presets (whole / 4-beat / 8-beat / 16-beat).
+   built-in stroke presets (whole / 4-beat / 8-beat / 16-beat).
    ===================================================================== */
 window.GC = window.GC || {};
 
@@ -14,12 +14,12 @@ window.GC = window.GC || {};
   var FLAT_MAP = { "Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#" };
 
   var KEY_PALETTES = {
-    "G":  ["G", "Am", "Bm", "C", "D", "Em", "B7", "Dsus4", "A", "F", "C#", "F#m"],
-    "C":  ["C", "Dm", "Em", "F", "G", "Am", "E7", "G7", "Fmaj7", "Cm", "A#", "D7"],
-    "D":  ["D", "Em", "F#m", "G", "A", "Bm", "F#", "Dsus4", "E", "B7", "C", "Gmaj7"],
-    "A":  ["A", "Bm", "C#m", "D", "E", "F#m", "C#", "B7", "G", "F", "Esus4", "F#"],
-    "E":  ["E", "F#m", "G#m", "A", "B", "C#m", "B7", "Esus4", "D", "C#7", "F#", "G#"],
-    "F":  ["F", "Gm", "Am", "A#", "C", "Dm", "A7", "C7", "Fmaj7", "D7", "G", "Em"],
+    "G": ["G", "Am", "Bm", "C", "D", "Em", "B7", "Dsus4", "A", "F", "C#", "F#m"],
+    "C": ["C", "Dm", "Em", "F", "G", "Am", "E7", "G7", "Fmaj7", "Cm", "A#", "D7"],
+    "D": ["D", "Em", "F#m", "G", "A", "Bm", "F#", "Dsus4", "E", "B7", "C", "Gmaj7"],
+    "A": ["A", "Bm", "C#m", "D", "E", "F#m", "C#", "B7", "G", "F", "Esus4", "F#"],
+    "E": ["E", "F#m", "G#m", "A", "B", "C#m", "B7", "Esus4", "D", "C#7", "F#", "G#"],
+    "F": ["F", "Gm", "Am", "A#", "C", "Dm", "A7", "C7", "Fmaj7", "D7", "G", "Em"],
     "Am": ["Am", "Dm", "Em", "F", "G", "C", "E7", "E", "Am7", "Fmaj7", "G7", "Bdim"],
     "Em": ["Em", "Am", "B7", "C", "D", "G", "Bm", "Em7", "F#m7b5", "A", "F", "Cadd9"],
     "Bm": ["Bm", "Em", "F#7", "G", "A", "D", "F#m", "F#", "C#dim", "Bm7", "E", "C#"]
@@ -59,10 +59,10 @@ window.GC = window.GC || {};
     { id: "quarter", name: "4分刻み", category: "伸ばし・4分", resolution: 8, pattern: ["D","-","D","-","D","-","D","-"] },
     { id: "rest_all", name: "休み（カウントのみ）", category: "伸ばし・4分", resolution: 8, pattern: ["_","_","_","_","_","_","_","_"] },
 
-    { id: "8beat_royal", name: "8ビート 王道", category: "8ビート", resolution: 8, pattern: ["D",".","D","U",".","U","D","U"] },
+    { id: "8beat_royal", name: "8ビート", category: "8ビート", resolution: 8, pattern: ["D",".","D","U",".","U","D","U"] },
     { id: "8beat_all", name: "8ビート 基本(オール8分)", category: "8ビート", resolution: 8, pattern: ["D","U","D","U","D","U","D","U"] },
 
-    { id: "16beat_royal", name: "16ビート 王道", category: "16ビート", resolution: 16, pattern: ["D",".","D","U",".","U","D","U",".","U","D","U","D",".","D","U"] }
+    { id: "16beat_royal", name: "16ビート", category: "16ビート", resolution: 16, pattern: ["D",".","D","U",".","U","D","U",".","U","D","U","D",".","D","U"] }
   ];
 
   function uid(prefix) {
@@ -163,11 +163,11 @@ window.GC = window.GC || {};
 
   // ===== Lyric Tokenizer =====
   // Rules:
-  //  - 1 char = 1 beat
-  //  - space (half/full) = 1 blank beat cell (" ")
-  //  - "/" or "／" = jump to slot 4 (2nd half head)
-  //  - Opening brackets attach to next char; closing/punctuation attach to prev char
-  //  - Straight quotes "" / '' alternate open/close cleanly
+  // - 1 char = 1 beat
+  // - space (half/full) = 1 blank beat cell (" ")
+  // - "/" or "／" = jump to slot 4 (2nd half head)
+  // - Opening brackets attach to next char; closing/punctuation attach to prev char
+  // - Straight quotes "" / '' alternate open/close cleanly
   var OPEN_BRACKETS = "「『（([{【〈《〔";
   var CLOSE_PUNCT = "」』）)]}】〉》〕、。，．！？,.!?…・〜～ー";
 
