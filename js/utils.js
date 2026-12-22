@@ -14,15 +14,30 @@ window.GC = window.GC || {};
   var FLAT_MAP = { "Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#" };
 
   var KEY_PALETTES = {
-    "G": ["G", "Am", "Bm", "C", "D", "Em", "B7", "Dsus4", "A", "F", "C#", "F#m"],
-    "C": ["C", "Dm", "Em", "F", "G", "Am", "E7", "G7", "Fmaj7", "Cm", "A#", "D7"],
-    "D": ["D", "Em", "F#m", "G", "A", "Bm", "F#", "Dsus4", "E", "B7", "C", "Gmaj7"],
-    "A": ["A", "Bm", "C#m", "D", "E", "F#m", "C#", "B7", "G", "F", "Esus4", "F#"],
-    "E": ["E", "F#m", "G#m", "A", "B", "C#m", "B7", "Esus4", "D", "C#7", "F#", "G#"],
-    "F": ["F", "Gm", "Am", "A#", "C", "Dm", "A7", "C7", "Fmaj7", "D7", "G", "Em"],
-    "Am": ["Am", "Dm", "Em", "F", "G", "C", "E7", "E", "Am7", "Fmaj7", "G7", "Bdim"],
-    "Em": ["Em", "Am", "B7", "C", "D", "G", "Bm", "Em7", "F#m7b5", "A", "F", "Cadd9"],
-    "Bm": ["Bm", "Em", "F#7", "G", "A", "D", "F#m", "F#", "C#dim", "Bm7", "E", "C#"]
+    "C":   ["C", "Dm", "Em", "F", "G", "Am", "E7", "G7", "Fmaj7", "Cm", "A#", "D7"],
+    "Db":  ["C#", "D#m", "Fm", "F#", "G#", "A#m", "F7", "G#7", "F#maj7", "D#7", "B", "F#m"],
+    "D":   ["D", "Em", "F#m", "G", "A", "Bm", "F#", "Dsus4", "E", "B7", "C", "Gmaj7"],
+    "Eb":  ["D#", "Fm", "Gm", "G#", "A#", "Cm", "G7", "A#7", "G#maj7", "F7", "C#", "G#m"],
+    "E":   ["E", "F#m", "G#m", "A", "B", "C#m", "B7", "Esus4", "D", "C#7", "F#", "G#"],
+    "F":   ["F", "Gm", "Am", "A#", "C", "Dm", "A7", "C7", "Fmaj7", "D7", "G", "Em"],
+    "F#":  ["F#", "G#m", "A#m", "B", "C#", "D#m", "A#7", "C#7", "Bmaj7", "G#7", "E", "Bm"],
+    "G":   ["G", "Am", "Bm", "C", "D", "Em", "B7", "Dsus4", "A", "F", "C#", "F#m"],
+    "Ab":  ["G#", "A#m", "Cm", "C#", "D#", "Fm", "C7", "D#7", "C#maj7", "A#7", "F#", "C#m"],
+    "A":   ["A", "Bm", "C#m", "D", "E", "F#m", "C#", "B7", "G", "F", "Esus4", "F#"],
+    "Bb":  ["A#", "Cm", "Dm", "D#", "F", "Gm", "D7", "F7", "D#maj7", "C7", "G#", "D#m"],
+    "B":   ["B", "C#m", "D#m", "E", "F#", "G#m", "D#7", "F#7", "Emaj7", "C#7", "A", "Em"],
+    "Am":  ["Am", "Dm", "Em", "F", "G", "C", "E7", "E", "Am7", "Fmaj7", "G7", "Bdim"],
+    "Bbm": ["A#m", "D#m", "Fm", "F#", "G#", "C#", "F7", "F", "A#m7", "F#maj7", "G#7", "Cdim"],
+    "Bm":  ["Bm", "Em", "F#7", "G", "A", "D", "F#m", "F#", "C#dim", "Bm7", "E", "C#"],
+    "Cm":  ["Cm", "Fm", "Gm", "G#", "A#", "D#", "G7", "G", "Cm7", "G#maj7", "A#7", "Ddim"],
+    "C#m": ["C#m", "F#m", "G#m", "A", "B", "E", "G#7", "G#", "C#m7", "Amaj7", "B7", "D#dim"],
+    "Dm":  ["Dm", "Gm", "Am", "A#", "C", "F", "A7", "A", "Dm7", "A#maj7", "C7", "Edim"],
+    "Ebm": ["D#m", "G#m", "A#m", "B", "C#", "F#", "A#7", "A#", "D#m7", "Bmaj7", "C#7", "Fdim"],
+    "Em":  ["Em", "Am", "B7", "C", "D", "G", "Bm", "Em7", "F#m7b5", "A", "F", "Cadd9"],
+    "Fm":  ["Fm", "A#m", "Cm", "C#", "D#", "G#", "C7", "C", "Fm7", "C#maj7", "D#7", "Gdim"],
+    "F#m": ["F#m", "Bm", "C#m", "D", "E", "A", "C#7", "C#", "F#m7", "Dmaj7", "E7", "G#dim"],
+    "Gm":  ["Gm", "Cm", "Dm", "D#", "F", "A#", "D7", "D", "Gm7", "D#maj7", "F7", "Adim"],
+    "G#m": ["G#m", "C#m", "D#m", "E", "F#", "B", "D#7", "D#", "G#m7", "Emaj7", "F#7", "A#dim"]
   };
 
   var STROKE_MAP = {
@@ -121,11 +136,16 @@ window.GC = window.GC || {};
     });
   }
 
+ var KEY_DISPLAY_ALIAS = {
+    "C#": "Db", "D#": "Eb", "Gb": "F#", "G#": "Ab", "A#": "Bb",
+    "Dbm": "C#m", "D#m": "Ebm", "Gbm": "F#m", "Abm": "G#m", "A#m": "Bbm"
+  };
+
   function getPlayKey(originalKey, capo) {
     if (!originalKey) return "";
     var c = parseInt(capo, 10) || 0;
-    if (c === 0) return originalKey;
-    return transposeChord(originalKey, -c);
+    var key = c === 0 ? originalKey : transposeChord(originalKey, -c);
+    return KEY_DISPLAY_ALIAS[key] || key;
   }
 
   function formatKeyLabel(originalKey, capo) {

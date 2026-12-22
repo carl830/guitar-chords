@@ -1073,9 +1073,16 @@ window.GC = window.GC || {};
         '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" class="input" value="' + (song.bpm || 100) + '"></div>' +
         '<div class="field"><label>原曲キー（空欄OK）</label><select id="sb-key" class="select">' +
         '<option value=""' + (!song.key ? " selected" : "") + '>未設定（-）</option>' +
-        Object.keys(u.KEY_PALETTES).map(function (k) {
+        '<optgroup label="メジャー">' +
+        Object.keys(u.KEY_PALETTES).filter(function (k) { return k.slice(-1) !== "m"; }).map(function (k) {
           return '<option value="' + k + '"' + (song.key === k ? " selected" : "") + '>' + k + '</option>';
         }).join("") +
+        '</optgroup>' +
+        '<optgroup label="マイナー">' +
+        Object.keys(u.KEY_PALETTES).filter(function (k) { return k.slice(-1) === "m"; }).map(function (k) {
+          return '<option value="' + k + '"' + (song.key === k ? " selected" : "") + '>' + k + '</option>';
+        }).join("") +
+        '</optgroup>' +
         '</select></div>' +
         '<div class="field"><label>基本ストローク</label><select id="sb-def-stroke" class="select">' + defPresetOpts + '</select></div>' +
         '<div class="field"><label>歌詞モード</label><select id="sb-lyric-mode" class="select">' +
