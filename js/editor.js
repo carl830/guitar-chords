@@ -456,7 +456,7 @@ window.GC = window.GC || {};
       sections: [
         {
           id: u.uid("sec"),
-          name: "Aメロ",
+          name: "イントロ",
           capo: null,
           bpm: null,
           measures: [
