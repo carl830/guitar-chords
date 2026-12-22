@@ -564,6 +564,14 @@ window.GC = window.GC || {};
       return '<div class="b-stroke-preview' + (res === 16 ? " res-16" : "") + '" aria-label="ストロークプレビュー">' + html + '</div>';
     }
 
+    function renderBuilderLyricPreview(lyricsArr) {
+      if (!Array.isArray(lyricsArr)) return "";
+      var sep = u.normalizeLyricMode(song.lyricMode) === "single" ? "" : " ";
+      var text = lyricsArr.filter(function (x) { return x && x.trim() !== ""; }).join(sep).trim();
+      if (!text) return "";
+      return '<div style="margin-top:3px;font-size:10.5px;line-height:1.25;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="' + u.esc(text) + '">' + u.esc(text) + '</div>';
+    }
+
     function collectSongChords() {
       var seen = {};
       var arr = [];
@@ -1116,6 +1124,7 @@ window.GC = window.GC || {};
           '<div class="b-measure-head"><span>' + (mi + 1) + '小節</span><span>' + headRight + '</span></div>' +
           '<div class="b-slots">' + slotsHtml + '</div>' +
           renderBuilderStrokePreview(m.stroke) +
+          renderBuilderLyricPreview(m.lyrics) +
           '</div>';
       }).join("");
 
@@ -1183,6 +1192,7 @@ window.GC = window.GC || {};
         '</select>' +
         '<button type="button" class="btn btn-outline btn-xs" id="sb-sec-tr-dup">移調複製</button>' +
         '<button type="button" class="btn btn-danger-outline btn-xs" id="sb-sec-del">セクション削除</button>' +
+        '<button type="button" class="btn btn-outline btn-xs" id="sb-open-lyrics" style="margin-left:auto;">歌詞を編集</button>' +
         '</div>' +
         '</div>' +
 
@@ -1401,6 +1411,17 @@ window.GC = window.GC || {};
           selMIdx = 0; selHIdx = 0;
           lastFilled = null;
           render();
+        });
+      });
+      wrap.querySelector("#sb-open-lyrics").addEventListener("click", function () {
+        temporarilyLeavingEditor = true;
+        hideChordPopupTemp();
+        openLyricEditor(song, activeSecIdx, selMIdx, null, {
+          skipPersist: true,
+          onClose: function () {
+            temporarilyLeavingEditor = false;
+            showEditorModal();
+          }
         });
       });
 
@@ -1886,7 +1907,8 @@ window.GC = window.GC || {};
   // =====================================================================
   // 4. 2-PANE LYRIC EDITOR MODAL (ALL sections equal — no intro lock!)
   // =====================================================================
-  function openLyricEditor(song, focusSecIdx, focusMIdx, onSaved) {
+  function openLyricEditor(song, focusSecIdx, focusMIdx, onSaved, opts) {
+    opts = opts || {};
     var draftMode = u.normalizeLyricMode(song.lyricMode);
 
     // Flatten measures into editable list
@@ -2184,19 +2206,19 @@ window.GC = window.GC || {};
         label: "歌詞を保存",
         cls: "btn-primary btn-sm",
         onClick: function () {
-          store.pushUndo(song);
+          if (!opts.skipPersist) store.pushUndo(song);
           song.lyricMode = draftMode;
           items.forEach(function (it) {
             var parsed = u.tokenizeLyrics(it.raw, draftMode);
             it.measure.lyrics = parsed.slots.slice();
           });
-          store.upsertSong(song);
+          if (!opts.skipPersist) store.upsertSong(song);
           closeModal();
-          toast("歌詞を保存しました");
+          toast(opts.skipPersist ? "歌詞を反映しました（最後に曲の保存を押してください）" : "歌詞を保存しました");
           if (onSaved) onSaved();
         }
       }
-    ], "modal-xl");
+    ], "modal-xl", opts.onClose || null);
 
     window.setTimeout(function () {
       var targetInput = wrap.querySelector('#lri_' + activeIdx + ' input');
