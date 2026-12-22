@@ -13,6 +13,7 @@ window.GC = window.GC || {};
 (function () {
   var u = window.GC.utils;
   var STRING_NAMES = ["e", "B", "G", "D", "A", "E"]; // top (1st) -> bottom (6th)
+  var STRING_LABELS = ["①", "②", "③", "④", "⑤", "⑥"]; // 図の右側表示用
 
   function computeBaseFret(chordDef) {
     if (chordDef && chordDef.baseFret && chordDef.baseFret >= 1) {
@@ -88,7 +89,7 @@ window.GC = window.GC || {};
       var y = topY + s * strGap;
       parts.push('<line x1="' + gridX + '" y1="' + y + '" x2="' + (gridX + gridW) + '" y2="' + y + '" stroke="var(--text, #111827)" stroke-width="1.4"/>');
       if (showStringNames) {
-        parts.push('<text x="' + (gridX + gridW + 7) + '" y="' + (y + 3.5) + '" font-size="10" font-weight="700" fill="var(--text-muted, #57606a)">' + STRING_NAMES[s] + '</text>');
+        parts.push('<text x="' + (gridX + gridW + 7) + '" y="' + (y + 3.5) + '" font-size="10" font-weight="700" fill="var(--text-muted, #57606a)">' + STRING_LABELS[s] + '</text>');
       }
     }
 
@@ -111,8 +112,8 @@ window.GC = window.GC || {};
     if (chordDef.barre && chordDef.barre.fret >= baseFret && chordDef.barre.fret <= baseFret + 3) {
       var bCol = chordDef.barre.fret - baseFret;
       var bx = gridX + bCol * fretW + fretW / 2;
-      var rowA = 6 - chordDef.barre.fromString;
-      var rowB = 6 - chordDef.barre.toString;
+      var rowA = chordDef.barre.fromString - 1;
+      var rowB = chordDef.barre.toString - 1;
       var yMin = topY + Math.min(rowA, rowB) * strGap;
       var yMax = topY + Math.max(rowA, rowB) * strGap;
       parts.push('<rect x="' + (bx - 6.5) + '" y="' + (yMin - 6.5) + '" width="13" height="' + (yMax - yMin + 13) + '" rx="6.5" fill="var(--text, #111827)"/>');
