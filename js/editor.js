@@ -258,7 +258,7 @@ window.GC = window.GC || {};
         '</div>' +
         '<div class="chord-reg-grid">' + rowsHtml + '</div>' +
         '<div style="margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">' +
-        '<label style="display:flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="cr-barre-on"' + (barreChecked ? " checked" : "") + '> バレー（セーハ）を描画</label>' +
+        '<label style="display:flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="cr-barre-on"' + (barreChecked ? " checked" : "") + '> バレーを描画</label>' +
         '<select id="cr-barre-fret" class="select select-sm">' +
         [0,1,2,3].map(function (c) { var f = draft.baseFret + c; return '<option value="' + f + '"' + (barreFret === f ? " selected" : "") + '>' + f + 'fr</option>'; }).join("") +
         '</select>' +
@@ -319,8 +319,19 @@ window.GC = window.GC || {};
       var bTo = wrap.querySelector("#cr-barre-to");
       function syncBarre() {
         if (!bOn.checked) {
+          var prev = draft.barre;
           draft.barre = null;
-          updatePreview();
+          if (prev) {
+            var pMinS = Math.min(prev.fromString, prev.toString);
+            var pMaxS = Math.max(prev.fromString, prev.toString);
+            for (var ps = pMinS; ps <= pMaxS; ps++) {
+              var pIdx = 6 - ps; // 6弦=0 .. 1弦=5
+              if (draft.frets[pIdx] === prev.fret) {
+                draft.frets[pIdx] = -1;
+              }
+            }
+          }
+          render();
           return;
         }
         var bFret = parseInt(bF.value, 10) || draft.baseFret;
@@ -331,7 +342,7 @@ window.GC = window.GC || {};
         var minS = Math.min(sFrom, sTo);
         var maxS = Math.max(sFrom, sTo);
         for (var s = minS; s <= maxS; s++) {
-          var sIdx = s - 1; // 1弦=0 .. 6弦=5
+          var sIdx = 6 - s; // 6弦=0 .. 1弦=5
           if (draft.frets[sIdx] <= 0 || draft.frets[sIdx] < bFret) {
             draft.frets[sIdx] = bFret;
           }
