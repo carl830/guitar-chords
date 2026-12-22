@@ -446,6 +446,7 @@ window.GC = window.GC || {};
       artist: "",
       bpm: 100,
       key: "G",
+      capo: 0,
       lyricMode: "single",
       memo: "",
       defaultStrokePresetId: "8beat_royal",
@@ -456,7 +457,7 @@ window.GC = window.GC || {};
         {
           id: u.uid("sec"),
           name: "Aメロ",
-          capo: 0,
+          capo: null,
           bpm: null,
           measures: [
             makeMeasure([u.EMPTY], u.getPresetById("8beat_royal", presetList)),
@@ -546,7 +547,7 @@ window.GC = window.GC || {};
     }
 
     function buildChordData(sec) {
-      var playKey = u.getPlayKey(song.key, sec.capo || 0);
+      var playKey = u.getPlayKey(song.key, u.getEffectiveCapo(song, sec));
       var keyPal = u.KEY_PALETTES[playKey || song.key] || u.KEY_PALETTES["G"];
       var usedInSong = collectSongChords();
       var overrideMap = (song.chordOverrides && typeof song.chordOverrides === "object") ? song.chordOverrides : {};
@@ -1070,7 +1071,12 @@ window.GC = window.GC || {};
         '<div class="form-grid">' +
         '<div class="field"><label>曲名</label><input id="sb-title" class="input" value="' + u.esc(song.title) + '" placeholder="例: マリーゴールド"></div>' +
         '<div class="field"><label>アーティスト</label><input id="sb-artist" class="input" value="' + u.esc(song.artist) + '" placeholder="例: あいみょん"></div>' +
-        '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" class="input" value="' + (song.bpm || 100) + '"></div>' +
+        '<div class="field"><label>基本BPM</label><input id="sb-bpm" type="number" min="30" max="260" step="any" class="input" value="' + (song.bpm || 100) + '"></div>' +
+        '<div class="field"><label>基本カポ</label><select id="sb-capo" class="select">' +
+        [0,1,2,3,4,5,6,7,8,9,10,11,12].map(function (c) {
+          return '<option value="' + c + '"' + ((song.capo || 0) === c ? " selected" : "") + '>' + (c === 0 ? "なし" : "Capo " + c) + '</option>';
+        }).join("") +
+        '</select></div>' +
         '<div class="field"><label>原曲キー（空欄OK）</label><select id="sb-key" class="select">' +
         '<option value=""' + (!song.key ? " selected" : "") + '>未設定（-）</option>' +
         '<optgroup label="メジャー">' +
@@ -1097,14 +1103,15 @@ window.GC = window.GC || {};
 
         '<div class="sec-config-bar">' +
         '<div class="field" style="flex:1;min-width:100px;"><label>セクション名</label><input id="sb-sec-name" class="input" value="' + u.esc(sec.name) + '"></div>' +
-        '<div class="field" style="width:128px;"><label>カポ' +
-        (song.key && (sec.capo || 0) > 0 ? '（Play: ' + u.esc(playKey) + '）' : '') +
+        '<div class="field" style="width:128px;"><label>カポ上書' +
+        (song.key && u.getEffectiveCapo(song, sec) > 0 ? '（Play: ' + u.esc(playKey) + '）' : '') +
         '</label><select id="sb-sec-capo" class="select">' +
+        '<option value=""' + ((sec.capo === null || sec.capo === undefined) ? " selected" : "") + '>基本' + ((song.capo || 0) > 0 ? ' (C' + song.capo + ')' : ' (なし)') + '</option>' +
         [0,1,2,3,4,5,6,7,8,9,10,11,12].map(function (c) {
-          return '<option value="' + c + '"' + ((sec.capo || 0) === c ? " selected" : "") + '>' + (c === 0 ? "なし" : "Capo " + c) + '</option>';
+          return '<option value="' + c + '"' + (sec.capo === c ? " selected" : "") + '>' + (c === 0 ? "なし (0)" : "Capo " + c) + '</option>';
         }).join("") +
         '</select></div>' +
-        '<div class="field" style="width:82px;"><label>BPM上書</label><input id="sb-sec-bpm" type="number" min="30" max="260" class="input" value="' + (sec.bpm || "") + '" placeholder="基本"></div>' +
+        '<div class="field" style="width:82px;"><label>BPM上書</label><input id="sb-sec-bpm" type="number" min="30" max="260" step="any" class="input" value="' + (sec.bpm || "") + '" placeholder="基本"></div>' +
         '<div class="field" style="min-width:155px;"><label>このセクションにストローク適用</label><div style="display:flex;gap:3px;">' +
         '<select id="sb-sec-preset" class="select select-sm" style="flex:1;">' + presetOpts + '</select>' +
         '<button type="button" class="btn btn-outline btn-xs" id="sb-apply-sec-preset">適用</button>' +
@@ -1132,8 +1139,13 @@ window.GC = window.GC || {};
       // Bind metadata
       wrap.querySelector("#sb-title").addEventListener("input", function (e) { song.title = e.target.value; });
       wrap.querySelector("#sb-artist").addEventListener("input", function (e) { song.artist = e.target.value; });
-      wrap.querySelector("#sb-bpm").addEventListener("change", function (e) {
-        song.bpm = Math.min(260, Math.max(30, parseInt(e.target.value, 10) || 100));
+     wrap.querySelector("#sb-bpm").addEventListener("change", function (e) {
+        var v = parseFloat(e.target.value);
+        song.bpm = Number.isFinite(v) ? Math.min(260, Math.max(30, v)) : 100;
+      });
+      wrap.querySelector("#sb-capo").addEventListener("change", function (e) {
+        song.capo = parseInt(e.target.value, 10) || 0;
+        render();
       });
       wrap.querySelector("#sb-key").addEventListener("change", function (e) { song.key = e.target.value; render(); });
       wrap.querySelector("#sb-def-stroke").addEventListener("change", function (e) {
@@ -1239,7 +1251,7 @@ window.GC = window.GC || {};
         var newSec = {
           id: u.uid("sec"),
           name: "新セクション",
-          capo: sec.capo || 0,
+          capo: null,
           bpm: null,
           measures: [makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p), makeMeasure([u.EMPTY], p)]
         };
@@ -1258,12 +1270,12 @@ window.GC = window.GC || {};
         if (tab) tab.textContent = (sec.name || ("Sec" + (activeSecIdx + 1))) + " (" + sec.measures.length + ")";
       });
       wrap.querySelector("#sb-sec-capo").addEventListener("change", function (e) {
-        sec.capo = parseInt(e.target.value, 10) || 0;
+        sec.capo = e.target.value === "" ? null : (parseInt(e.target.value, 10) || 0);
         render();
       });
       wrap.querySelector("#sb-sec-bpm").addEventListener("change", function (e) {
-        var v = parseInt(e.target.value, 10);
-        sec.bpm = (v >= 30 && v <= 260) ? v : null;
+        var v = parseFloat(e.target.value);
+        sec.bpm = (Number.isFinite(v) && v >= 30 && v <= 260) ? v : null;
       });
       wrap.querySelector("#sb-sec-preset").addEventListener("change", function (e) {
         secPresetDrafts[sec.id] = e.target.value;

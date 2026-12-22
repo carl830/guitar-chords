@@ -51,7 +51,7 @@ window.GC = window.GC || {};
           blockId: blockId,
           blockGlobalIdx: blockCounter + blockIdxInSec,
           secName: sec.name || ("セクション" + (s + 1)),
-          capo: sec.capo || 0,
+          capo: u.getEffectiveCapo(song, sec),
           bpm: (sec.bpm && sec.bpm >= 30) ? sec.bpm : (song.bpm || 100),
           measure: ms[m],
           isBlockEnd: isBlockEnd

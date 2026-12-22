@@ -133,7 +133,7 @@ window.GC = window.GC || {};
       var usedChords = getSongChords(s);
       var missingCount = usedChords.filter(function (c) { return !store.resolveChord(c, s); }).length;
       var lMode = u.normalizeLyricMode(s.lyricMode);
-      var firstCapo = (s.sections && s.sections[0] && s.sections[0].capo) ? s.sections[0].capo : 0;
+      var firstCapo = u.getEffectiveCapo(s, s.sections && s.sections[0]);
       var keyBadgeText = u.formatKeyLabel(s.key, firstCapo);
 
       var card = document.createElement("article");
@@ -204,7 +204,7 @@ window.GC = window.GC || {};
 
     $("practice-title").textContent = activeSong.title || "無題";
     $("practice-artist").textContent = activeSong.artist || "";
-    var firstSecCapo = (activeSong.sections && activeSong.sections[0] && activeSong.sections[0].capo) ? activeSong.sections[0].capo : 0;
+    var firstSecCapo = u.getEffectiveCapo(activeSong, activeSong.sections && activeSong.sections[0]);
     var keyBadgeLabel = u.formatKeyLabel(activeSong.key, firstSecCapo);
     $("practice-key-badge").textContent = keyBadgeLabel;
     $("practice-bpm-badge").textContent = "BPM " + (activeSong.bpm || 100);
@@ -226,7 +226,8 @@ window.GC = window.GC || {};
       var chip = document.createElement("button");
       chip.type = "button";
       chip.className = "toc-chip" + (loopSec === sIdx ? " looping" : "");
-      chip.textContent = (loopSec === sIdx ? "🔁 " : "") + (sec.name || ("Sec" + (sIdx + 1))) + (sec.capo ? " [C" + sec.capo + "]" : "");
+      var effCapoToc = u.getEffectiveCapo(activeSong, sec);
+      chip.textContent = (loopSec === sIdx ? "🔁 " : "") + (sec.name || ("Sec" + (sIdx + 1))) + (effCapoToc ? " [C" + effCapoToc + "]" : "");
       chip.addEventListener("click", function () {
         var el = $("sec_blk_" + sIdx);
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -252,7 +253,7 @@ window.GC = window.GC || {};
           id: "blk_" + sIdx + "_" + Math.floor(start / 4),
           secIdx: sIdx,
           secName: sec.name,
-          capo: sec.capo || 0,
+          capo: u.getEffectiveCapo(activeSong, sec),
           startM: start,
           firstChord: (ms[start] && ms[start].chords && ms[start].chords[0]) || u.EMPTY
         });
@@ -265,8 +266,9 @@ window.GC = window.GC || {};
       secEl.className = "section-block";
       secEl.id = "sec_blk_" + sIdx;
 
-      var capoLabel = (sec.capo && sec.capo > 0)
-        ? "Capo " + sec.capo + (activeSong.key ? " (Play " + u.getPlayKey(activeSong.key, sec.capo) + ")" : "")
+      var effCapo = u.getEffectiveCapo(activeSong, sec);
+      var capoLabel = (effCapo > 0)
+        ? "Capo " + effCapo + (activeSong.key ? " (Play " + u.getPlayKey(activeSong.key, effCapo) + ")" : "")
         : "Capoなし";
       var bpmBadge = sec.bpm ? '<span class="badge badge-warn" data-sec-bpm-badge="' + sIdx + '">BPM ' + sec.bpm + '</span>' : '';
       var isLooping = (loopSec === sIdx);
@@ -310,7 +312,7 @@ window.GC = window.GC || {};
         if (nextBlk) {
           var nBar = document.createElement("div");
           nBar.className = "phrase-next-bar";
-          var capoNote = (nextBlk.capo !== (sec.capo || 0))
+          var capoNote = (nextBlk.capo !== effCapo)
             ? ' <span class="badge badge-warn">' + (nextBlk.capo > 0 ? "Capo " + nextBlk.capo : "Capoなし") + '</span>'
             : '';
           var secNote = (nextBlk.secIdx !== sIdx) ? u.esc(nextBlk.secName) + "：" : "";
@@ -857,13 +859,13 @@ window.GC = window.GC || {};
       var sec = (activeSong.sections && activeSong.sections[secIdx]) ? activeSong.sections[secIdx] : null;
       var secBpm = sec ? Number(sec.bpm) : NaN;
       if (sec && secBpm >= 30) {
-        sec.bpm = Math.min(260, Math.max(30, secBpm + delta));
+        sec.bpm = Math.min(260, Math.max(30, Math.round((secBpm + delta) * 100) / 100));
         store.upsertSong(activeSong);
         var secBadge = document.querySelector('[data-sec-bpm-badge="' + secIdx + '"]');
         if (secBadge) secBadge.textContent = "BPM " + sec.bpm;
       } else {
         var baseBpm = Number(activeSong.bpm) || 100;
-        activeSong.bpm = Math.min(260, Math.max(30, baseBpm + delta));
+        activeSong.bpm = Math.min(260, Math.max(30, Math.round((baseBpm + delta) * 100) / 100));
         store.upsertSong(activeSong);
         $("practice-bpm-badge").textContent = "BPM " + activeSong.bpm;
         $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + "Key: " + (activeSong.key || "-") + " ／ BPM: " + activeSong.bpm;

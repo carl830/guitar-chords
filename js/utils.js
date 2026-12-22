@@ -148,6 +148,13 @@ window.GC = window.GC || {};
     return KEY_DISPLAY_ALIAS[key] || key;
   }
 
+ function getEffectiveCapo(song, sec) {
+    if (sec && sec.capo !== null && sec.capo !== undefined && sec.capo !== "") {
+      return parseInt(sec.capo, 10) || 0;
+    }
+    return (song && song.capo) ? (parseInt(song.capo, 10) || 0) : 0;
+  }
+
   function formatKeyLabel(originalKey, capo) {
     if (!originalKey) return "Key -";
     var c = parseInt(capo, 10) || 0;
@@ -751,6 +758,7 @@ window.GC = window.GC || {};
     normalizeChordName: normalizeChordName,
     transposeChord: transposeChord,
     getPlayKey: getPlayKey,
+    getEffectiveCapo: getEffectiveCapo,
     formatKeyLabel: formatKeyLabel,
     getEffectiveChord: getEffectiveChord,
     getPresetById: getPresetById,
