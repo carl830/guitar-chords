@@ -192,6 +192,9 @@ window.GC = window.GC || {};
       barre: (existing && existing.barre) ? u.deepClone(existing.barre) : null,
       saveTarget: defaultSaveTarget
     };
+    var barreUI = draft.barre
+      ? { fret: draft.barre.fret, fromString: draft.barre.fromString, toString: draft.barre.toString }
+      : { fret: draft.baseFret, fromString: 6, toString: 1 };
 
     var wrap = document.createElement("div");
 
@@ -237,9 +240,9 @@ window.GC = window.GC || {};
       }
 
       var barreChecked = !!draft.barre;
-      var barreFret = barreChecked ? draft.barre.fret : draft.baseFret;
-      var barreFrom = barreChecked ? draft.barre.fromString : 6;
-      var barreTo = barreChecked ? draft.barre.toString : 1;
+      var barreFret = barreUI.fret;
+      var barreFrom = barreUI.fromString;
+      var barreTo = barreUI.toString;
 
       wrap.innerHTML =
         '<div class="chord-reg-preview" id="cr-preview">' +
@@ -275,6 +278,9 @@ window.GC = window.GC || {};
       });
       wrap.querySelector("#cr-base").addEventListener("change", function (e) {
         draft.baseFret = parseInt(e.target.value, 10) || 1;
+        if (barreUI.fret < draft.baseFret || barreUI.fret > draft.baseFret + 3) {
+          barreUI.fret = draft.baseFret;
+        }
         if (draft.barre && (draft.barre.fret < draft.baseFret || draft.barre.fret > draft.baseFret + 3)) {
           draft.barre.fret = draft.baseFret;
         }
@@ -318,6 +324,11 @@ window.GC = window.GC || {};
       var bFrom = wrap.querySelector("#cr-barre-from");
       var bTo = wrap.querySelector("#cr-barre-to");
       function syncBarre() {
+        var bFret = parseInt(bF.value, 10) || draft.baseFret;
+        var sFrom = parseInt(bFrom.value, 10) || 6;
+        var sTo = parseInt(bTo.value, 10) || 1;
+        barreUI = { fret: bFret, fromString: sFrom, toString: sTo };
+
         if (!bOn.checked) {
           var prev = draft.barre;
           draft.barre = null;
@@ -330,15 +341,12 @@ window.GC = window.GC || {};
                 draft.frets[pIdx] = -1;
               }
             }
+            render();
           }
-          render();
           return;
         }
-        var bFret = parseInt(bF.value, 10) || draft.baseFret;
-        var sFrom = parseInt(bFrom.value, 10) || 6;
-        var sTo = parseInt(bTo.value, 10) || 1;
-        draft.barre = { fret: bFret, fromString: sFrom, toString: sTo };
 
+        draft.barre = { fret: bFret, fromString: sFrom, toString: sTo };
         var minS = Math.min(sFrom, sTo);
         var maxS = Math.max(sFrom, sTo);
         for (var s = minS; s <= maxS; s++) {
