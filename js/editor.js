@@ -318,13 +318,25 @@ window.GC = window.GC || {};
       var bFrom = wrap.querySelector("#cr-barre-from");
       var bTo = wrap.querySelector("#cr-barre-to");
       function syncBarre() {
-        if (!bOn.checked) draft.barre = null;
-        else draft.barre = {
-          fret: parseInt(bF.value, 10) || draft.baseFret,
-          fromString: parseInt(bFrom.value, 10) || 6,
-          toString: parseInt(bTo.value, 10) || 1
-        };
-        updatePreview();
+        if (!bOn.checked) {
+          draft.barre = null;
+          updatePreview();
+          return;
+        }
+        var bFret = parseInt(bF.value, 10) || draft.baseFret;
+        var sFrom = parseInt(bFrom.value, 10) || 6;
+        var sTo = parseInt(bTo.value, 10) || 1;
+        draft.barre = { fret: bFret, fromString: sFrom, toString: sTo };
+
+        var minS = Math.min(sFrom, sTo);
+        var maxS = Math.max(sFrom, sTo);
+        for (var s = minS; s <= maxS; s++) {
+          var sIdx = s - 1; // 1弦=0 .. 6弦=5
+          if (draft.frets[sIdx] <= 0 || draft.frets[sIdx] < bFret) {
+            draft.frets[sIdx] = bFret;
+          }
+        }
+        render();
       }
       bOn.addEventListener("change", syncBarre);
       bF.addEventListener("change", syncBarre);
