@@ -914,6 +914,7 @@ window.GC = window.GC || {};
         '<button type="button" class="pad-btn action" id="cp-ins-before">前に挿入</button>' +
         '<button type="button" class="pad-btn action" id="cp-ins-after">後ろに挿入</button>' +
         '<button type="button" class="pad-btn action" id="cp-dup-row">行(4小節)複製</button>' +
+        '<button type="button" class="pad-btn action" id="cp-split-sec">ここで分割</button>' +
         '<button type="button" class="pad-btn action" style="color:var(--danger);" id="cp-del-m">小節削除</button>' +
         '</div>' +
         '</div>' +
@@ -1024,6 +1025,32 @@ window.GC = window.GC || {};
         toast(rowSlice.length + "小節を複製しました");
         render();
         renderChordPopup();
+      });
+      chordPopupEl.querySelector("#cp-split-sec").addEventListener("click", function () {
+        if (selMIdx <= 0) {
+          toast("2小節目以降をタップすると、そこから新セクションに分割できます");
+          return;
+        }
+        var moved = sec.measures.splice(selMIdx);
+        var newSec = {
+          id: u.uid("sec"),
+          name: (sec.name || "セクション") + "（後半）",
+          capo: sec.capo === undefined ? null : sec.capo,
+          bpm: sec.bpm === undefined ? null : sec.bpm,
+          measures: moved
+        };
+        if (sec.strokePresetId) newSec.strokePresetId = sec.strokePresetId;
+        if (sec.strokePresetCustom) newSec.strokePresetCustom = true;
+        song.sections.splice(activeSecIdx + 1, 0, newSec);
+        activeSecIdx++;
+        selMIdx = 0;
+        selHIdx = 0;
+        lastFilled = null;
+        closeChordPopup();
+        render();
+        toast("この小節から新セクションに分割しました");
+        var nameInput = wrap.querySelector("#sb-sec-name");
+        if (nameInput) { nameInput.focus(); nameInput.select(); }
       });
       chordPopupEl.querySelector("#cp-del-m").addEventListener("click", function () {
         if (sec.measures.length <= 1) { toast("最後の1小節は削除できません"); return; }
