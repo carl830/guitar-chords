@@ -270,6 +270,8 @@ window.GC = window.GC || {};
 
     // Should highlight next block & scroll smoothly during last 2 beats of 4-measure block
     var nearBlockEnd = item.isBlockEnd && curTick >= 8;
+    var nextFlatForBlock = getNextFlatIdx(curFlatIdx);
+    var nextBlockId = (nextFlatForBlock >= 0) ? flat[nextFlatForBlock].blockId : null;
 
     return {
       isPlaying: isPlaying,
@@ -284,7 +286,7 @@ window.GC = window.GC || {};
       speed: speed,
       loopSecIdx: loopSecIdx,
       blockId: item.blockId,
-      nextBlockId: item.nextBlockId,
+      nextBlockId: nextBlockId,
       nearBlockEnd: nearBlockEnd,
       tick: curTick,
       res: res,
