@@ -67,14 +67,26 @@ window.GC = window.GC || {};
     renderHome();
   }
 
-  function syncPlayerSettings(st) {
-    st = st || store.getSettings();
+  function getSongMetronome(song) {
+    var m = (song && song.metronome && typeof song.metronome === "object") ? song.metronome : {};
+    return {
+      enabled: !!m.enabled,
+      volume: typeof m.volume === "number" ? m.volume : 0.7,
+      subdiv: (m.subdiv === "8" || m.subdiv === "16") ? m.subdiv : "4",
+      accent: m.accent !== false,
+      countInOnly: !!m.countInOnly
+    };
+  }
+
+  function syncPlayerSettings(song) {
+    var st = store.getSettings();
+    var m = getSongMetronome(song || activeSong);
     player.setCountIn(st.countInEnabled !== false);
-    player.setMetronome(!!st.metronomeEnabled);
-    player.setMetronomeVolume(typeof st.metronomeVolume === "number" ? st.metronomeVolume : 0.7);
-    player.setMetronomeSubdiv(st.metronomeSubdiv || "4");
-    player.setMetronomeAccent(st.metronomeAccent !== false);
-    player.setMetronomeCountInOnly(!!st.metronomeCountInOnly);
+    player.setMetronome(m.enabled);
+    player.setMetronomeVolume(m.volume);
+    player.setMetronomeSubdiv(m.subdiv);
+    player.setMetronomeAccent(m.accent);
+    player.setMetronomeCountInOnly(m.countInOnly);
   }
 
   function openSong(songId) {
@@ -88,8 +100,7 @@ window.GC = window.GC || {};
     $("view-home").classList.remove("active");
     $("view-practice").classList.add("active");
 
-    var st = store.getSettings();
-    syncPlayerSettings(st);
+    syncPlayerSettings(activeSong);
     player.setSong(activeSong, false);
 
     renderPracticeView();
@@ -224,10 +235,11 @@ window.GC = window.GC || {};
 
     $("section-toc-wrap").style.display = st.showSectionNav === false ? "none" : "flex";
     $("btn-countin-toggle").classList.toggle("active", st.countInEnabled !== false);
+    var met = getSongMetronome(activeSong);
     var metBtn = $("btn-metronome-toggle");
     if (metBtn) {
-      metBtn.classList.toggle("active", !!st.metronomeEnabled);
-      metBtn.title = st.metronomeCountInOnly
+      metBtn.classList.toggle("active", met.enabled);
+      metBtn.title = met.countInOnly
         ? "メトロノーム音のON/OFF（現在：カウントインのみ）"
         : "メトロノーム音のON/OFF";
     }
@@ -655,20 +667,6 @@ window.GC = window.GC || {};
         '<label><input type="checkbox" id="set-strings"' + (st.showStringNames ? " checked" : "") + '> コード図の右に弦名（e B G D A E）を表示</label>' +
         '<label><input type="checkbox" id="set-toc"' + (st.showSectionNav !== false ? " checked" : "") + '> 練習画面の上部にセクション目次を表示</label>' +
         '<label><input type="checkbox" id="set-countin"' + (st.countInEnabled !== false ? " checked" : "") + '> 再生前に4拍カウントインを表示</label>' +
-      '</div>' +
-      '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;font-size:13px;">' +
-        '<div style="font-size:12px;font-weight:800;color:var(--text-muted);">メトロノーム設定</div>' +
-        '<label><input type="checkbox" id="set-met-enabled"' + (st.metronomeEnabled ? " checked" : "") + '> メトロノーム音を鳴らす</label>' +
-        '<div class="field"><label>音量: <strong id="set-met-vol-val">' + Math.round((typeof st.metronomeVolume === "number" ? st.metronomeVolume : 0.7) * 100) + '%</strong></label>' +
-          '<input type="range" id="set-met-vol" min="0" max="1" step="0.05" value="' + (typeof st.metronomeVolume === "number" ? st.metronomeVolume : 0.7) + '"></div>' +
-        '<div class="field"><label>クリックの細かさ（裏拍）</label>' +
-          '<select id="set-met-subdiv" class="select">' +
-            '<option value="4"' + ((st.metronomeSubdiv || "4") === "4" ? " selected" : "") + '>4分のみ（表拍だけ）</option>' +
-            '<option value="8"' + (st.metronomeSubdiv === "8" ? " selected" : "") + '>8分（裏拍あり）</option>' +
-            '<option value="16"' + (st.metronomeSubdiv === "16" ? " selected" : "") + '>16分（細かいクリック）</option>' +
-          '</select></div>' +
-        '<label><input type="checkbox" id="set-met-accent"' + (st.metronomeAccent !== false ? " checked" : "") + '> 1拍目にアクセント（高め）をつける</label>' +
-        '<label><input type="checkbox" id="set-met-countin-only"' + (st.metronomeCountInOnly ? " checked" : "") + '> カウントイン中だけ鳴らす（演奏中は無音）</label>' +
       '</div>';
 
     var scaleInput = wrap.querySelector("#set-scale");
@@ -678,43 +676,16 @@ window.GC = window.GC || {};
       store.updateSettings({ scale: parseFloat(scaleInput.value) });
     });
 
-    var metVolInput = wrap.querySelector("#set-met-vol");
-    var metVolVal = wrap.querySelector("#set-met-vol-val");
-    metVolInput.addEventListener("input", function () {
-      var v = parseFloat(metVolInput.value);
-      if (!Number.isFinite(v)) v = 0.7;
-      metVolVal.textContent = Math.round(v * 100) + "%";
-      store.updateSettings({ metronomeVolume: v });
-      player.setMetronomeVolume(v);
-    });
-
     ed.openModal("表示設定", wrap, [
       { label: "標準に戻す", cls: "btn-ghost btn-sm", onClick: function () {
-        var defaults = {
-          layoutMode: "auto",
-          scale: 1.0,
-          theme: "light",
-          wrap16: false,
-          showFretNums: true,
-          showStringNames: false,
-          showSectionNav: true,
-          countInEnabled: true,
-          metronomeEnabled: false,
-          metronomeVolume: 0.7,
-          metronomeSubdiv: "4",
-          metronomeAccent: true,
-          metronomeCountInOnly: false
-        };
-        store.updateSettings(defaults);
-        syncPlayerSettings(defaults);
+        store.updateSettings({ layoutMode: "auto", scale: 1.0, theme: "light", wrap16: false, showFretNums: true, showStringNames: false, showSectionNav: true, countInEnabled: true });
+        player.setCountIn(true);
         ed.closeModal();
         if (activeSong) renderPracticeView();
         ed.toast("表示設定をリセットしました");
       }},
       { label: "適用して閉じる", cls: "btn-primary btn-sm", onClick: function () {
-        var rawVol = parseFloat(wrap.querySelector("#set-met-vol").value);
-        var metVol = Number.isFinite(rawVol) ? rawVol : 0.7;
-        var nextSettings = {
+        store.updateSettings({
           layoutMode: wrap.querySelector("#set-layout").value,
           scale: parseFloat(wrap.querySelector("#set-scale").value) || 1.0,
           theme: wrap.querySelector("#set-theme").value,
@@ -722,19 +693,69 @@ window.GC = window.GC || {};
           showFretNums: wrap.querySelector("#set-fretnums").checked,
           showStringNames: wrap.querySelector("#set-strings").checked,
           showSectionNav: wrap.querySelector("#set-toc").checked,
-          countInEnabled: wrap.querySelector("#set-countin").checked,
-          metronomeEnabled: wrap.querySelector("#set-met-enabled").checked,
-          metronomeVolume: metVol,
-          metronomeSubdiv: wrap.querySelector("#set-met-subdiv").value,
-          metronomeAccent: wrap.querySelector("#set-met-accent").checked,
-          metronomeCountInOnly: wrap.querySelector("#set-met-countin-only").checked
-        };
-        store.updateSettings(nextSettings);
-        syncPlayerSettings(nextSettings);
+          countInEnabled: wrap.querySelector("#set-countin").checked
+        });
+        player.setCountIn(wrap.querySelector("#set-countin").checked);
         ed.closeModal();
         if (activeSong) renderPracticeView();
       }}
     ], "modal-sm");
+  }
+
+  function openMetronomeModal() {
+    if (!activeSong) return;
+    var met = getSongMetronome(activeSong);
+    var wrap = document.createElement("div");
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "10px";
+    wrap.style.fontSize = "13px";
+    wrap.innerHTML =
+      '<div style="font-size:11.5px;color:var(--text-muted);">この曲（<strong>' + (activeSong.title || "無題の曲").replace(/</g, "&lt;") + '</strong>）専用のメトロノーム設定です。</div>' +
+      '<label><input type="checkbox" id="met-enabled"' + (met.enabled ? " checked" : "") + '> メトロノーム音を鳴らす</label>' +
+      '<div class="field"><label>音量: <strong id="met-vol-val">' + Math.round(met.volume * 100) + '%</strong></label>' +
+        '<input type="range" id="met-vol" min="0" max="1" step="0.05" value="' + met.volume + '"></div>' +
+      '<div class="field"><label>クリックの細かさ（裏拍）</label>' +
+        '<select id="met-subdiv" class="select">' +
+          '<option value="4"' + (met.subdiv === "4" ? " selected" : "") + '>4分のみ（表拍だけ）</option>' +
+          '<option value="8"' + (met.subdiv === "8" ? " selected" : "") + '>8分（裏拍あり）</option>' +
+          '<option value="16"' + (met.subdiv === "16" ? " selected" : "") + '>16分（細かいクリック）</option>' +
+        '</select></div>' +
+      '<label><input type="checkbox" id="met-accent"' + (met.accent ? " checked" : "") + '> 1拍目にアクセント（高め）をつける</label>' +
+      '<label><input type="checkbox" id="met-countin-only"' + (met.countInOnly ? " checked" : "") + '> カウントイン中だけ鳴らす（演奏中は無音）</label>';
+
+    var volInput = wrap.querySelector("#met-vol");
+    var volVal = wrap.querySelector("#met-vol-val");
+    volInput.addEventListener("input", function () {
+      var v = parseFloat(volInput.value);
+      if (!Number.isFinite(v)) v = 0.7;
+      volVal.textContent = Math.round(v * 100) + "%";
+      player.setMetronomeVolume(v);
+    });
+
+    ed.openModal("メトロノーム設定（この曲）", wrap, [
+      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: function () {
+        syncPlayerSettings(activeSong);
+        ed.closeModal();
+      }},
+      { label: "保存して閉じる", cls: "btn-primary btn-sm", onClick: function () {
+        var rawVol = parseFloat(wrap.querySelector("#met-vol").value);
+        activeSong.metronome = {
+          enabled: wrap.querySelector("#met-enabled").checked,
+          volume: Number.isFinite(rawVol) ? rawVol : 0.7,
+          subdiv: wrap.querySelector("#met-subdiv").value,
+          accent: wrap.querySelector("#met-accent").checked,
+          countInOnly: wrap.querySelector("#met-countin-only").checked
+        };
+        store.upsertSong(activeSong);
+        syncPlayerSettings(activeSong);
+        ed.closeModal();
+        renderPracticeView();
+        ed.toast("この曲のメトロノーム設定を保存しました");
+      }}
+    ], "modal-sm", function () {
+      syncPlayerSettings(activeSong);
+    });
   }
 
   // ===== IMPORT JSON MODAL (MERGE vs OVERWRITE) =====
@@ -948,13 +969,21 @@ window.GC = window.GC || {};
     var metToggleBtn = $("btn-metronome-toggle");
     if (metToggleBtn) {
       metToggleBtn.addEventListener("click", function () {
-        var st = store.getSettings();
-        var next = !st.metronomeEnabled;
-        store.updateSettings({ metronomeEnabled: next });
-        syncPlayerSettings(Object.assign({}, st, { metronomeEnabled: next }));
-        this.classList.toggle("active", next);
-        var suffix = (next && st.metronomeCountInOnly) ? "（カウントインのみ）" : "";
-        ed.toast(next ? ("メトロノームON" + suffix) : "メトロノームOFF");
+        if (!activeSong) return;
+        var cur = getSongMetronome(activeSong);
+        cur.enabled = !cur.enabled;
+        activeSong.metronome = cur;
+        store.upsertSong(activeSong);
+        syncPlayerSettings(activeSong);
+        this.classList.toggle("active", cur.enabled);
+        var suffix = (cur.enabled && cur.countInOnly) ? "（カウントインのみ）" : "";
+        ed.toast(cur.enabled ? ("メトロノームON" + suffix) : "メトロノームOFF");
+      });
+    }
+    var metSettingsBtn = $("btn-metronome-settings");
+    if (metSettingsBtn) {
+      metSettingsBtn.addEventListener("click", function () {
+        openMetronomeModal();
       });
     }
     $("btn-loop-toggle").addEventListener("click", function () {
