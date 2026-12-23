@@ -74,7 +74,8 @@ window.GC = window.GC || {};
       volume: typeof m.volume === "number" ? m.volume : 0.7,
       subdiv: (m.subdiv === "8" || m.subdiv === "16") ? m.subdiv : "4",
       accent: m.accent !== false,
-      countInOnly: !!m.countInOnly
+      countInOnly: !!m.countInOnly,
+      loopGapBeats: (typeof m.loopGapBeats === "number" && Number.isFinite(m.loopGapBeats)) ? Math.min(16, Math.max(0, m.loopGapBeats)) : 0
     };
   }
 
@@ -87,6 +88,7 @@ window.GC = window.GC || {};
     player.setMetronomeSubdiv(m.subdiv);
     player.setMetronomeAccent(m.accent);
     player.setMetronomeCountInOnly(m.countInOnly);
+    player.setLoopGapBeats(m.loopGapBeats);
   }
 
   function openSong(songId) {
@@ -433,7 +435,7 @@ window.GC = window.GC || {};
             renderPracticeView();
           });
         } else {
-          ed.openMeasureDetail(song, sIdx, mIdx, function () {
+          ed.openQuickChordPicker(song, sIdx, mIdx, hi, function () {
             player.setSong(activeSong, true);
             renderPracticeView();
           }, function (ps, pm) {
@@ -722,7 +724,18 @@ window.GC = window.GC || {};
           '<option value="16"' + (met.subdiv === "16" ? " selected" : "") + '>16分（細かいクリック）</option>' +
         '</select></div>' +
       '<label><input type="checkbox" id="met-accent"' + (met.accent ? " checked" : "") + '> 1拍目にアクセント（高め）をつける</label>' +
-      '<label><input type="checkbox" id="met-countin-only"' + (met.countInOnly ? " checked" : "") + '> カウントイン中だけ鳴らす（演奏中は無音）</label>';
+      '<label><input type="checkbox" id="met-countin-only"' + (met.countInOnly ? " checked" : "") + '> カウントイン中だけ鳴らす（演奏中は無音）</label>' +
+      '<div class="field" style="padding-top:8px;border-top:1px solid var(--border);"><label>ループ間の待機（次の周に入る前・0〜16拍）</label>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+          '<input type="number" id="met-loop-gap" class="input" min="0" max="16" step="0.5" value="' + met.loopGapBeats + '" style="width:76px;">' +
+          '<span style="font-size:12px;color:var(--text-muted);">拍あける</span>' +
+        '</div>' +
+        '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">' +
+          [0, 1, 2, 4, 8].map(function (b) {
+            return '<button type="button" class="btn btn-outline btn-xs" data-gap-preset="' + b + '">' + (b === 0 ? "なし" : b + "拍") + '</button>';
+          }).join("") +
+        '</div>' +
+      '</div>';
 
     var volInput = wrap.querySelector("#met-vol");
     var volVal = wrap.querySelector("#met-vol-val");
@@ -733,6 +746,13 @@ window.GC = window.GC || {};
       player.setMetronomeVolume(v);
     });
 
+    var gapInput = wrap.querySelector("#met-loop-gap");
+    wrap.querySelectorAll("[data-gap-preset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        gapInput.value = btn.getAttribute("data-gap-preset");
+      });
+    });
+
     ed.openModal("メトロノーム設定（この曲）", wrap, [
       { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: function () {
         syncPlayerSettings(activeSong);
@@ -740,12 +760,15 @@ window.GC = window.GC || {};
       }},
       { label: "保存して閉じる", cls: "btn-primary btn-sm", onClick: function () {
         var rawVol = parseFloat(wrap.querySelector("#met-vol").value);
+        var rawGap = parseFloat(gapInput.value);
+        var gapBeats = Number.isFinite(rawGap) ? Math.min(16, Math.max(0, Math.round(rawGap * 2) / 2)) : 0;
         activeSong.metronome = {
           enabled: wrap.querySelector("#met-enabled").checked,
           volume: Number.isFinite(rawVol) ? rawVol : 0.7,
           subdiv: wrap.querySelector("#met-subdiv").value,
           accent: wrap.querySelector("#met-accent").checked,
-          countInOnly: wrap.querySelector("#met-countin-only").checked
+          countInOnly: wrap.querySelector("#met-countin-only").checked,
+          loopGapBeats: gapBeats
         };
         store.upsertSong(activeSong);
         syncPlayerSettings(activeSong);
@@ -965,6 +988,13 @@ window.GC = window.GC || {};
         btn.classList.add("active");
         player.setSpeed(parseFloat(btn.getAttribute("data-speed")) || 1);
       });
+    });
+    $("btn-countin-toggle").addEventListener("click", function () {
+      var cur = store.getSettings().countInEnabled !== false;
+      store.updateSettings({ countInEnabled: !cur });
+      player.setCountIn(!cur);
+      this.classList.toggle("active", !cur);
+      ed.toast(!cur ? "カウントインON" : "カウントインOFF");
     });
     var metToggleBtn = $("btn-metronome-toggle");
     if (metToggleBtn) {

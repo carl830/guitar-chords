@@ -24,6 +24,10 @@ window.GC = window.GC || {};
   var metronomeSubdiv = "4";      // "4" | "8" | "16"
   var metronomeAccent = true;
   var metronomeCountInOnly = false;
+  var loopGapBeats = 0; // ループ間の待機拍数（0〜16拍、0.5拍刻み）
+  var isLoopWaiting = false;
+  var loopGapTicksLeft = 0;
+  var loopGapTotalTicks = 0;
   var audioCtx = null;
 
   var timerId = null;
@@ -269,8 +273,8 @@ window.GC = window.GC || {};
 
     return {
       isPlaying: isPlaying,
-      isCountingIn: isCountingIn,
-      countInLeft: countInLeft,
+      isCountingIn: isCountingIn || isLoopWaiting,
+      countInLeft: isLoopWaiting ? Math.ceil(loopGapTicksLeft / 4) : countInLeft,
       flatIdx: curFlatIdx,
       secIdx: item.secIdx,
       mIdx: item.mIdx,
@@ -338,6 +342,29 @@ window.GC = window.GC || {};
       return;
     }
 
+    if (isLoopWaiting) {
+      if (loopGapTicksLeft <= 0) {
+        isLoopWaiting = false;
+        loopGapTotalTicks = 0;
+        callbacks.onCountIn(0);
+      } else {
+        var elapsed = loopGapTotalTicks - loopGapTicksLeft;
+        if (elapsed % 4 === 0) {
+          var dispBeat = Math.ceil(loopGapTicksLeft / 4);
+          callbacks.onCountIn(dispBeat);
+          playClick(elapsed === 0 ? "accent" : "beat", true);
+          emitUpdate(elapsed === 0);
+        }
+        loopGapTicksLeft--;
+        nextTickTime += getTickMs();
+        if (nextTickTime < performance.now() - 200) {
+          nextTickTime = performance.now() + getTickMs();
+        }
+        scheduleNext();
+        return;
+      }
+    }
+
     if (curTick % 4 === 0) {
       playClick(curTick === 0 ? "accent" : "beat", false);
     } else if (curTick % 4 === 2) {
@@ -355,7 +382,8 @@ window.GC = window.GC || {};
     curTick++;
     if (curTick >= 16) {
       curTick = 0;
-      var nxt = getNextFlatIdx(curFlatIdx);
+      var prevFlatIdx = curFlatIdx;
+      var nxt = getNextFlatIdx(prevFlatIdx);
       if (nxt < 0) {
         pause();
         curFlatIdx = 0;
@@ -363,7 +391,13 @@ window.GC = window.GC || {};
         emitUpdate(true);
         return;
       }
+      var isLoopWrap = (loopSecIdx !== null && flat[prevFlatIdx] && flat[prevFlatIdx].secIdx === loopSecIdx && nxt <= prevFlatIdx);
       curFlatIdx = nxt;
+      if (isLoopWrap && loopGapBeats > 0) {
+        isLoopWaiting = true;
+        loopGapTotalTicks = Math.round(loopGapBeats * 4);
+        loopGapTicksLeft = loopGapTotalTicks;
+      }
     }
 
     nextTickTime += getTickMs();
@@ -381,6 +415,9 @@ window.GC = window.GC || {};
     }
     if (timerId) { window.clearTimeout(timerId); timerId = null; }
     isPlaying = true;
+    isLoopWaiting = false;
+    loopGapTicksLeft = 0;
+    loopGapTotalTicks = 0;
     requestWakeLock();
     callbacks.onStatus({ isPlaying: true, loopSecIdx: loopSecIdx });
 
@@ -404,6 +441,9 @@ window.GC = window.GC || {};
   function pause() {
     isPlaying = false;
     isCountingIn = false;
+    isLoopWaiting = false;
+    loopGapTicksLeft = 0;
+    loopGapTotalTicks = 0;
     if (timerId) { window.clearTimeout(timerId); timerId = null; }
     callbacks.onCountIn(0);
     releaseWakeLock();
@@ -426,6 +466,12 @@ window.GC = window.GC || {};
   function jumpTo(secIdx, mIdx) {
     var fi = findFlatIndex(secIdx, mIdx);
     if (fi < 0) return;
+    if (isLoopWaiting) {
+      isLoopWaiting = false;
+      loopGapTicksLeft = 0;
+      loopGapTotalTicks = 0;
+      callbacks.onCountIn(0);
+    }
     curFlatIdx = fi;
     curTick = 0;
     emitUpdate(true);
@@ -438,6 +484,12 @@ window.GC = window.GC || {};
 
   function setLoopSection(secIdx) {
     loopSecIdx = (secIdx === null || secIdx === undefined) ? null : secIdx;
+    if (isLoopWaiting) {
+      isLoopWaiting = false;
+      loopGapTicksLeft = 0;
+      loopGapTotalTicks = 0;
+      callbacks.onCountIn(0);
+    }
     if (loopSecIdx !== null && (!flat[curFlatIdx] || flat[curFlatIdx].secIdx !== loopSecIdx)) {
       curFlatIdx = findSectionStartFlatIdx(loopSecIdx);
       curTick = 0;
@@ -473,6 +525,11 @@ window.GC = window.GC || {};
     metronomeCountInOnly = !!enabled;
   }
 
+  function setLoopGapBeats(beats) {
+    var b = parseFloat(beats);
+    loopGapBeats = Number.isFinite(b) ? Math.min(16, Math.max(0, Math.round(b * 2) / 2)) : 0;
+  }
+
   function getState() {
     return buildLookahead();
   }
@@ -498,6 +555,7 @@ window.GC = window.GC || {};
     setMetronomeSubdiv: setMetronomeSubdiv,
     setMetronomeAccent: setMetronomeAccent,
     setMetronomeCountInOnly: setMetronomeCountInOnly,
+    setLoopGapBeats: setLoopGapBeats,
     getState: getState,
     refreshBpm: refreshBpm
   };

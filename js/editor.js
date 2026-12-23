@@ -2241,6 +2241,7 @@ window.GC = window.GC || {};
       return '<div style="flex:1;min-width:110px;border:1px solid var(--border);border-radius:6px;padding:6px;text-align:center;">' +
         svg.renderChordSVG(c, def, { showFretNums: true, showStringNames: true }) +
         (!u.isSpecialChord(c) ? '<button type="button" class="btn btn-outline btn-xs" style="margin-top:4px;width:100%;" data-md-chord="' + u.esc(c) + '">押さえ方を変更</button>' : '') +
+        '<button type="button" class="btn btn-primary btn-xs" style="margin-top:4px;width:100%;" data-md-swap="' + hi + '">コードを変更</button>' +
         '</div>';
     }).join("");
 
@@ -2264,6 +2265,12 @@ window.GC = window.GC || {};
     wrap.querySelectorAll("[data-md-chord]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         openChordModal(btn.getAttribute("data-md-chord"), song, function () { if (onChange) onChange(); });
+      });
+    });
+    wrap.querySelectorAll("[data-md-swap]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var hIdx = parseInt(btn.getAttribute("data-md-swap"), 10);
+        openQuickChordPicker(song, secIdx, mIdx, hIdx, onChange, onPlayFromHere);
       });
     });
     wrap.querySelectorAll("[data-md-cycle]").forEach(function (cell) {
@@ -2294,6 +2301,202 @@ window.GC = window.GC || {};
     ], "modal-sm");
   }
 
+  // =====================================================================
+  // 6. QUICK CHORD PICKER MODAL (swap one chord and return to practice)
+  // =====================================================================
+  function openQuickChordPicker(song, secIdx, mIdx, halfIdx, onChange, onPlayFromHere) {
+    var sec = song.sections[secIdx];
+    var meas = sec && sec.measures[mIdx];
+    if (!meas) return;
+    var hIdx = (typeof halfIdx === "number" && halfIdx >= 0 && halfIdx < meas.chords.length) ? halfIdx : 0;
+    var curChord = meas.chords[hIdx];
+    var curIsSpec = u.isSpecialChord(curChord);
+    var selectedRoot = null;
+    var directDraft = curIsSpec ? "" : curChord;
+    var wrap = document.createElement("div");
+
+    var QUALS = [
+      { q: "", lbl: "maj" }, { q: "m", lbl: "m" }, { q: "7", lbl: "7" },
+      { q: "maj7", lbl: "M7" }, { q: "m7", lbl: "m7" }, { q: "sus4", lbl: "sus4" },
+      { q: "add9", lbl: "add9" }, { q: "dim", lbl: "dim" }, { q: "m7b5", lbl: "m7b5" }
+    ];
+
+    function collectSongChordsLocal() {
+      var seen = {};
+      var arr = [];
+      (song.sections || []).forEach(function (s) {
+        (s.measures || []).forEach(function (m) {
+          (m.chords || []).forEach(function (c) {
+            if (!u.isSpecialChord(c) && !seen[c]) { seen[c] = true; arr.push(c); }
+          });
+        });
+      });
+      return arr;
+    }
+
+    function applyChord(token) {
+      if (token === curChord) {
+        closeModal();
+        return;
+      }
+      store.pushUndo(song);
+      meas.chords[hIdx] = token;
+      store.upsertSong(song);
+      var isMiss = !u.isSpecialChord(token) && !store.resolveChord(token, song);
+      closeModal();
+      toast(u.displayChordName(token) + " に変更しました" + (isMiss ? "（未登録コード）" : ""));
+      if (onChange) onChange();
+    }
+
+    function applyDirect() {
+      var inp = wrap.querySelector("#qcp-direct");
+      var trimmed = inp ? inp.value.trim() : "";
+      if (!trimmed) {
+        toast("コード名を入力してください（空白にする場合は「空白」ボタン）");
+        return;
+      }
+      if (trimmed === "休" || trimmed.toUpperCase() === "N.C.") {
+        applyChord(u.REST);
+        return;
+      }
+      applyChord(u.normalizeChordName(trimmed));
+    }
+
+    function render() {
+      var playKey = u.getPlayKey(song.key, u.getEffectiveCapo(song, sec));
+      var keyPal = u.KEY_PALETTES[playKey || song.key] || u.KEY_PALETTES["G"];
+      var usedInSong = collectSongChordsLocal();
+      var overrideMap = (song.chordOverrides && typeof song.chordOverrides === "object") ? song.chordOverrides : {};
+      var globalMap = (store && typeof store.getCustomChords === "function") ? (store.getCustomChords() || {}) : {};
+      var overrideNames = Object.keys(overrideMap).filter(function (nm) {
+        return Object.prototype.hasOwnProperty.call(overrideMap, nm) && nm && overrideMap[nm] && !u.isSpecialChord(nm);
+      }).sort();
+      var globalNames = Object.keys(globalMap).filter(function (nm) {
+        return Object.prototype.hasOwnProperty.call(globalMap, nm) && nm && globalMap[nm] && !u.isSpecialChord(nm) && !Object.prototype.hasOwnProperty.call(overrideMap, nm);
+      }).sort();
+      var registeredChords = overrideNames.concat(globalNames);
+      var extraQuick = usedInSong.filter(function (v, idx, arr) {
+        return arr.indexOf(v) === idx && keyPal.indexOf(v) === -1 && registeredChords.indexOf(v) === -1;
+      }).slice(0, 8);
+
+      var regBtns = registeredChords.map(function (c) {
+        var isOvr = Object.prototype.hasOwnProperty.call(overrideMap, c);
+        var isCur = (c === curChord);
+        var sty = (isOvr && !isCur) ? ' style="border-color:var(--accent);background:var(--accent-soft);color:var(--accent);"' : '';
+        var badge = isOvr ? '<span style="font-size:9.5px;opacity:0.85;margin-left:2px;">曲</span>' : '';
+        return '<button type="button" class="pad-btn' + (isCur ? " active" : "") + '"' + sty + ' data-qcp-put="' + u.esc(c) + '">' + u.esc(c) + badge + '</button>';
+      }).join("");
+
+      wrap.innerHTML =
+        '<div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
+        '<span style="font-size:12px;color:var(--text-muted);">現在: <strong style="color:var(--text);">' + u.esc(u.displayChordName(curChord)) + '</strong></span>' +
+        '<input type="text" id="qcp-direct" class="input" style="flex:1;min-width:120px;padding:4px 8px;font-size:13px;" value="' + u.esc(directDraft) + '" placeholder="例: B7/D#, Am9, G">' +
+        '<button type="button" class="btn btn-primary btn-xs" id="qcp-direct-apply">変更</button>' +
+        '</div>' +
+
+        '<div class="cp-group">' +
+        '<span class="cp-group-label">' + (playKey ? 'Play ' + u.esc(playKey) : '基本コード') + '</span>' +
+        '<div class="cp-pad-wrap">' +
+        keyPal.map(function (c) {
+          return '<button type="button" class="pad-btn' + (c === curChord ? " active" : "") + '" data-qcp-put="' + u.esc(c) + '">' + u.esc(c) + '</button>';
+        }).join("") +
+        '</div>' +
+        '</div>' +
+
+        (registeredChords.length ? (
+          '<div class="cp-group">' +
+          '<span class="cp-group-label">登録済み</span>' +
+          '<div class="cp-pad-wrap">' + regBtns + '</div>' +
+          '</div>'
+        ) : "") +
+
+        (extraQuick.length ? (
+          '<div class="cp-group">' +
+          '<span class="cp-group-label">使用中</span>' +
+          '<div class="cp-pad-wrap">' +
+          extraQuick.map(function (c) {
+            return '<button type="button" class="pad-btn' + (c === curChord ? " active" : "") + '" data-qcp-put="' + u.esc(c) + '">' + u.esc(c) + '</button>';
+          }).join("") +
+          '</div>' +
+          '</div>'
+        ) : "") +
+
+        '<div class="cp-group">' +
+        '<span class="cp-group-label">ルート</span>' +
+        '<div class="cp-pad-wrap">' +
+        u.NOTES.map(function (n) {
+          return '<button type="button" class="pad-btn' + (selectedRoot === n ? " active" : "") + '" data-qcp-root="' + n + '">' + n + '</button>';
+        }).join("") +
+        '</div>' +
+        '</div>' +
+
+        (selectedRoot ? (
+          '<div class="cp-group">' +
+          '<span class="cp-group-label">' + u.esc(selectedRoot) + ' の種類</span>' +
+          '<div class="cp-pad-wrap">' +
+          QUALS.map(function (q) {
+            var ch = selectedRoot + q.q;
+            return '<button type="button" class="pad-btn' + (ch === curChord ? " active" : "") + '" data-qcp-put="' + u.esc(ch) + '">' + u.esc(ch) + '</button>';
+          }).join("") +
+          '</div>' +
+          '</div>'
+        ) : "") +
+
+        '<div class="cp-group cp-group-sep">' +
+        '<span class="cp-group-label">特殊</span>' +
+        '<div class="cp-pad-wrap">' +
+        '<button type="button" class="pad-btn special' + (curChord === u.REST ? " active" : "") + '" data-qcp-put="' + u.REST + '">休 (N.C.)</button>' +
+        '<button type="button" class="pad-btn special' + (curChord === u.EMPTY ? " active" : "") + '" data-qcp-put="' + u.EMPTY + '">空白</button>' +
+        '<button type="button" class="pad-btn special' + (curChord === u.CONT ? " active" : "") + '" data-qcp-put="' + u.CONT + '">継続 (―)</button>' +
+        '</div>' +
+        '</div>';
+
+      var dirInp = wrap.querySelector("#qcp-direct");
+      dirInp.addEventListener("input", function (e) { directDraft = e.target.value; });
+      dirInp.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); applyDirect(); }
+      });
+      wrap.querySelector("#qcp-direct-apply").addEventListener("click", applyDirect);
+      wrap.querySelectorAll("[data-qcp-put]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          applyChord(btn.getAttribute("data-qcp-put"));
+        });
+      });
+      wrap.querySelectorAll("[data-qcp-root]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var r = btn.getAttribute("data-qcp-root");
+          selectedRoot = (selectedRoot === r) ? null : r;
+          render();
+        });
+      });
+    }
+
+    render();
+
+    var footer = [];
+    if (!curIsSpec) {
+      footer.push({
+        label: "押さえ方",
+        cls: "btn-outline btn-sm",
+        onClick: function () {
+          openChordModal(curChord, song, function () { if (onChange) onChange(); });
+        }
+      });
+    }
+    footer.push({
+      label: "小節詳細",
+      cls: "btn-outline btn-sm",
+      onClick: function () {
+        openMeasureDetail(song, secIdx, mIdx, onChange, onPlayFromHere);
+      }
+    });
+    footer.push({ label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal });
+
+    var title = (sec.name || ("Sec" + (secIdx + 1))) + " " + (mIdx + 1) + "小節目" +
+      (meas.chords.length === 2 ? (hIdx === 0 ? "（前半）" : "（後半）") : "") + "のコード変更";
+    openModal(title, wrap, footer, "modal-md");
+  }
+
   window.GC.editor = {
     toast: toast,
     openModal: openModal,
@@ -2304,6 +2507,7 @@ window.GC = window.GC || {};
     openSongEditor: openSongEditor,
     openStrokeEditor: openStrokeEditor,
     openLyricEditor: openLyricEditor,
-    openMeasureDetail: openMeasureDetail
+    openMeasureDetail: openMeasureDetail,
+    openQuickChordPicker: openQuickChordPicker
   };
 })();
