@@ -19,10 +19,71 @@ window.GC = window.GC || {};
   var speed = 1;
   var loopSecIdx = null;
   var countInEnabled = true;
+  var metronomeEnabled = false;
+  var metronomeVolume = 0.7;      // 0.0 .. 1.0
+  var metronomeSubdiv = "4";      // "4" | "8" | "16"
+  var metronomeAccent = true;
+  var metronomeCountInOnly = false;
+  var audioCtx = null;
 
   var timerId = null;
   var nextTickTime = 0;
   var wakeLock = null;
+
+  function ensureAudioCtx() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+      return audioCtx;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // kind: "accent" | "beat" | "sub8" | "sub16"
+  function playClick(kind, duringCountIn) {
+    if (!metronomeEnabled) return;
+    if (metronomeCountInOnly && !duringCountIn) return;
+    if (metronomeVolume <= 0) return;
+    var ctx = ensureAudioCtx();
+    if (!ctx) return;
+    try {
+      var now = ctx.currentTime;
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      var freq = 860;
+      var baseGain = 0.5;
+      var dur = 0.045;
+
+      if (kind === "accent" && metronomeAccent) {
+        freq = 1280;
+        baseGain = 0.75;
+        dur = 0.05;
+      } else if (kind === "sub8") {
+        freq = 640;
+        baseGain = 0.3;
+        dur = 0.032;
+      } else if (kind === "sub16") {
+        freq = 520;
+        baseGain = 0.2;
+        dur = 0.025;
+      }
+
+      var vol = baseGain * metronomeVolume;
+      if (vol <= 0.001) return;
+
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    } catch (e) {}
+  }
 
   var callbacks = {
     onUpdate: function () {},
@@ -270,10 +331,21 @@ window.GC = window.GC || {};
         onTimerStep();
       } else {
         callbacks.onCountIn(countInLeft);
+        playClick(countInLeft === 4 ? "accent" : "beat", true);
         nextTickTime = performance.now() + (getTickMs() * 4);
         scheduleNext();
       }
       return;
+    }
+
+    if (curTick % 4 === 0) {
+      playClick(curTick === 0 ? "accent" : "beat", false);
+    } else if (curTick % 4 === 2) {
+      if (metronomeSubdiv === "8" || metronomeSubdiv === "16") {
+        playClick("sub8", false);
+      }
+    } else if (metronomeSubdiv === "16") {
+      playClick("sub16", false);
     }
 
     var shouldScroll = (curTick === 0 || curTick === 8);
@@ -312,10 +384,12 @@ window.GC = window.GC || {};
     requestWakeLock();
     callbacks.onStatus({ isPlaying: true, loopSecIdx: loopSecIdx });
 
+    if (metronomeEnabled) ensureAudioCtx();
     if (countInEnabled) {
       isCountingIn = true;
       countInLeft = 4;
       callbacks.onCountIn(4);
+      playClick("accent", true);
       emitUpdate(true);
       nextTickTime = performance.now() + (getTickMs() * 4);
       scheduleNext();
@@ -376,6 +450,29 @@ window.GC = window.GC || {};
     countInEnabled = !!enabled;
   }
 
+  function setMetronome(enabled) {
+    metronomeEnabled = !!enabled;
+    if (metronomeEnabled) ensureAudioCtx();
+  }
+
+  function setMetronomeVolume(vol) {
+    var v = parseFloat(vol);
+    metronomeVolume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.7;
+  }
+
+  function setMetronomeSubdiv(subdiv) {
+    var s = String(subdiv || "4");
+    metronomeSubdiv = (s === "8" || s === "16") ? s : "4";
+  }
+
+  function setMetronomeAccent(enabled) {
+    metronomeAccent = !!enabled;
+  }
+
+  function setMetronomeCountInOnly(enabled) {
+    metronomeCountInOnly = !!enabled;
+  }
+
   function getState() {
     return buildLookahead();
   }
@@ -396,6 +493,11 @@ window.GC = window.GC || {};
     setSpeed: setSpeed,
     setLoopSection: setLoopSection,
     setCountIn: setCountIn,
+    setMetronome: setMetronome,
+    setMetronomeVolume: setMetronomeVolume,
+    setMetronomeSubdiv: setMetronomeSubdiv,
+    setMetronomeAccent: setMetronomeAccent,
+    setMetronomeCountInOnly: setMetronomeCountInOnly,
     getState: getState,
     refreshBpm: refreshBpm
   };
