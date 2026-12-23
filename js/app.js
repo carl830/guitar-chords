@@ -587,8 +587,11 @@ window.GC = window.GC || {};
     // Upcoming block highlight (last 2 beats of a 4-measure block)
     var upEl = null;
     if (st.nearBlockEnd && st.nextBlockId && st.nextBlockId !== st.blockId) {
-      upEl = $(st.nextBlockId);
-      if (upEl) upEl.classList.add("upcoming-block");
+      var allowNext = (st.loopSecIdx === null) || (st.nextBlockId.indexOf("blk_" + st.loopSecIdx + "_") === 0);
+      if (allowNext) {
+        upEl = $(st.nextBlockId);
+        if (upEl) upEl.classList.add("upcoming-block");
+      }
     }
     lastHL.upcomingEl = upEl;
 
