@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192-dustyblue.png">
   <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512-dustyblue.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div id="app" class="app-root">
@@ -25,6 +25,7 @@
             <h1 class="app-logo">ギター練習帳</h1>
           </div>
           <div class="home-header-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-account" title="アカウント" hidden>ログイン</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-home-settings" title="表示設定">表示設定</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-open-chord-dict" title="コード辞書管理">コード辞書</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-new-song">＋ 新規曲</button>
@@ -234,6 +235,8 @@
   <script src="js/svg.js?v=2"></script>
   <script src="js/editor.js?v=6"></script>
   <script src="js/player.js?v=3"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/firebase-config.js?v=1"></script>
+  <script src="js/auth.js?v=1"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>
