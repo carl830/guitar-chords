@@ -46,7 +46,7 @@ window.GC_DEFAULT_CHORDS = {
   "A7":  { frets: [-1, 0, 2, 0, 2, 0], baseFret: 1 },
   "A#7": { frets: [-1, 1, 3, 1, 3, 1], baseFret: 1, barre: { fret: 1, fromString: 5, toString: 1 } },
   "B7":  { frets: [-1, -1, 1, 2, 0, 2], baseFret: 1, label: "簡単形(4弦〜)", alts: [
-    { frets: [-1, 2, 1, 2, 0, 0], baseFret: 1, label: "簡単形(1弦開放)" },
+    { frets: [-1, 2, 1, 2, 0, -1], baseFret: 1, label: "簡単形(1弦ミュート)" },
     { frets: [-1, 2, 1, 2, 0, 2], baseFret: 1, label: "通常形" }
   ]},
 
@@ -92,7 +92,7 @@ window.GC_DEFAULT_CHORDS = {
   "A#sus4": { frets: [-1, 1, 3, 3, 4, 1], baseFret: 1, barre: { fret: 1, fromString: 5, toString: 1 } },
   "Bsus4":  { frets: [-1, 2, 4, 4, 5, 2], baseFret: 2, barre: { fret: 2, fromString: 5, toString: 1 } },
   "Cadd9":  { frets: [-1, 3, 2, 0, 3, 0], baseFret: 1 },
-  "Dadd9":  { frets: [-1, -1, 0, 2, 3, 0], baseFret: 1 },
+  "Dadd9":  { frets: [-1, 5, 4, 2, 3, 0], baseFret: 2 },
   "Eadd9":  { frets: [0, 2, 2, 1, 0, 2], baseFret: 1 },
   "Gadd9":  { frets: [3, 2, 0, 2, 0, 3], baseFret: 1 },
   "Aadd9":  { frets: [-1, 0, 2, 4, 2, 0], baseFret: 1 },
