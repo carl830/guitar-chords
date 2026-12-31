@@ -1105,6 +1105,7 @@ window.GC = window.GC || {};
     store.init();
     bindEvents();
     renderHome();
+    window.GC.auth.init();
   }
 
   if (document.readyState === "loading") {

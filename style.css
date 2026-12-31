@@ -1461,6 +1461,14 @@ html[data-wrap16="true"] .b-stroke-preview.res-16 .b-sp-cell:nth-child(9) {
 .pad-btn.special { background: #f3f4f6; color: var(--text-muted); font-size: 11.5px; }
 .pad-btn.action { background: var(--bg); font-size: 11px; font-weight: 700; padding: 5px 8px; }
 
+/* Account modal */
+#btn-account[hidden] { display: none; }
+.account-panel { font-size: 13px; }
+.account-panel p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.account-panel .btn { margin-bottom: 10px; }
+.account-panel .account-note { margin-bottom: 0; font-size: 11.5px; color: var(--text-muted); }
+.account-panel .account-error { color: var(--danger); }
+
 /* Stroke editor modal */
 .stroke-palette {
   display: flex;
