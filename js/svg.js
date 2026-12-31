@@ -81,7 +81,9 @@ window.GC = window.GC || {};
 
     // baseFret indicator when shifted above fret 1
     if (baseFret > 1) {
-      parts.push('<text x="' + (gridX - 2) + '" y="' + (topY - 3) + '" text-anchor="end" font-size="10.5" font-weight="800" fill="var(--accent, #2f6f97)">' + baseFret + 'fr</text>');
+      // 1弦に○や×が付くときは、記号と重ならないように少し上へずらす
+      var frY = topY - (chordDef.frets[5] <= 0 ? 7 : 3);
+      parts.push('<text x="' + (gridX - 2) + '" y="' + frY + '" text-anchor="end" font-size="10.5" font-weight="800" fill="var(--accent, #2f6f97)">' + baseFret + 'fr</text>');
     }
 
     // Horizontal strings (row 0 = 1弦e at top, row 5 = 6弦E at bottom)

@@ -136,6 +136,16 @@ window.GC = window.GC || {};
 
   function upsertSong(song) {
     song.updatedAt = Date.now();
+    return storeSong(song);
+  }
+
+  // 練習日時だけを記録する（曲の内容は変わらないので updatedAt は更新しない）
+  function markPracticed(song) {
+    song.lastPracticedAt = Date.now();
+    return storeSong(song);
+  }
+
+  function storeSong(song) {
     if (!song.chordOverrides) song.chordOverrides = {};
     song.lyricMode = u.normalizeLyricMode(song.lyricMode);
     var idx = -1;
@@ -414,6 +424,7 @@ window.GC = window.GC || {};
     getSongs: getSongs,
     getSongById: getSongById,
     upsertSong: upsertSong,
+    markPracticed: markPracticed,
     deleteSong: deleteSong,
     duplicateSong: duplicateSong,
     getCustomChords: getCustomChords,

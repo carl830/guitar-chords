@@ -137,8 +137,7 @@ window.GC = window.GC || {};
     var s = store.getSongById(songId);
     if (!s) return;
     activeSong = s;
-    activeSong.lastPracticedAt = Date.now();
-    store.upsertSong(activeSong);
+    store.markPracticed(activeSong);
     store.clearHistory();
 
     $("view-home").classList.remove("active");
@@ -263,6 +262,12 @@ window.GC = window.GC || {};
     $("btn-redo").disabled = !store.canRedo();
   }
 
+  // 印刷用ヘッダー（アーティスト・キー・カポ・BPM）
+  function updatePrintMeta() {
+    var firstSecCapo = u.getEffectiveCapo(activeSong, activeSong.sections && activeSong.sections[0]);
+    $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + u.formatKeyLabel(activeSong.key, firstSecCapo) + " ／ BPM: " + (activeSong.bpm || 100);
+  }
+
   function renderPracticeView() {
     if (!activeSong) return;
     var st = store.getSettings();
@@ -274,7 +279,7 @@ window.GC = window.GC || {};
     $("practice-key-badge").textContent = keyBadgeLabel;
     $("practice-bpm-badge").textContent = "BPM " + (activeSong.bpm || 100);
     $("print-title").textContent = activeSong.title || "無題";
-    $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + keyBadgeLabel + " ／ BPM: " + (activeSong.bpm || 100);
+    updatePrintMeta();
     $("song-memo-input").value = activeSong.memo || "";
 
     $("section-toc-wrap").style.display = st.showSectionNav === false ? "none" : "flex";
@@ -1022,7 +1027,7 @@ window.GC = window.GC || {};
         activeSong.bpm = Math.min(260, Math.max(30, Math.round((baseBpm + delta) * 100) / 100));
         store.upsertSong(activeSong);
         $("practice-bpm-badge").textContent = "BPM " + activeSong.bpm;
-        $("print-meta").textContent = (activeSong.artist ? activeSong.artist + " ／ " : "") + "Key: " + (activeSong.key || "-") + " ／ BPM: " + activeSong.bpm;
+        updatePrintMeta();
       }
       player.refreshBpm();
     }
