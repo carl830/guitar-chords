@@ -47,13 +47,27 @@ window.GC = window.GC || {};
     }
   }
 
+  // 保存に失敗しているキー（次に保存が成功すると解除される）
+  var failedKeys = {};
+  var saveErrorHandler = null;
+
   function lsSet(key, val) {
     try {
       window.localStorage.setItem(key, JSON.stringify(val));
+      delete failedKeys[key];
       return true;
     } catch (e) {
+      var isFirst = isSaveOk();
+      failedKeys[key] = true;
+      notifySaveError(isFirst);
       return false;
     }
+  }
+
+  function isSaveOk() { return Object.keys(failedKeys).length === 0; }
+  function setSaveErrorHandler(fn) { saveErrorHandler = fn; }
+  function notifySaveError(isFirst) {
+    if (saveErrorHandler) saveErrorHandler(!!isFirst);
   }
 
   function hasKey(key) {
@@ -101,6 +115,15 @@ window.GC = window.GC || {};
   function saveCustomChords() { lsSet(KEYS.CUSTOM_CHORDS, customChords); }
   function saveCustomPresets() { lsSet(KEYS.PRESETS, customPresets); }
   function saveSettings() { lsSet(KEYS.SETTINGS, settings); applyVisualSettings(); }
+
+  // 前回失敗した保存をもう一度試し、すべて保存できていれば true を返す
+  function retryFailedSaves() {
+    if (failedKeys[KEYS.SONGS]) saveSongs();
+    if (failedKeys[KEYS.CUSTOM_CHORDS]) saveCustomChords();
+    if (failedKeys[KEYS.PRESETS]) saveCustomPresets();
+    if (failedKeys[KEYS.SETTINGS]) saveSettings();
+    return isSaveOk();
+  }
 
   function getSongs() { return songs; }
 
@@ -386,6 +409,8 @@ window.GC = window.GC || {};
 
   window.GC.store = {
     init: init,
+    retryFailedSaves: retryFailedSaves,
+    setSaveErrorHandler: setSaveErrorHandler,
     getSongs: getSongs,
     getSongById: getSongById,
     upsertSong: upsertSong,

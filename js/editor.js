@@ -36,9 +36,15 @@ window.GC = window.GC || {};
     }, 2000);
   }
 
+  // 端末への保存が成功しているときだけ完了メッセージを出す
+  function savedToast(msg) {
+    if (store.retryFailedSaves()) toast(msg);
+  }
+
   // ===== Generic Modal =====
   var onModalCloseCb = null;
-  function openModal(title, bodyHtmlOrEl, footerButtons, sizeClass, onClose) {
+  var modalDirtyCheck = null; // 未保存の変更があれば true を返す関数
+  function openModal(title, bodyHtmlOrEl, footerButtons, sizeClass, onClose, isDirty) {
     var bd = $("modal-backdrop");
     var dlg = $("modal-dialog");
     dlg.className = "modal-dialog " + (sizeClass || "");
@@ -61,13 +67,23 @@ window.GC = window.GC || {};
     });
 
     onModalCloseCb = onClose || null;
+    modalDirtyCheck = isDirty || null;
     bd.hidden = false;
+  }
+
+  // ✕・背景タップ・Esc・キャンセル用: 未保存の変更があれば確認してから閉じる
+  function requestCloseModal() {
+    if (!modalDirtyCheck || !modalDirtyCheck()) { closeModal(); return; }
+    confirmDialog("変更を破棄しますか？", "保存していない変更があります。\n閉じると変更内容は失われます。", "破棄して閉じる", "btn-danger").then(function (ok) {
+      if (ok) closeModal();
+    });
   }
 
   function closeModal() {
     $("modal-backdrop").hidden = true;
     $("modal-body").innerHTML = "";
     $("modal-footer").innerHTML = "";
+    modalDirtyCheck = null;
     if (onModalCloseCb) {
       var cb = onModalCloseCb;
       onModalCloseCb = null;
@@ -369,6 +385,7 @@ window.GC = window.GC || {};
     }
 
     render();
+    var initialDraft = JSON.stringify(draft);
 
     var footer = [];
     if (targetSong && targetSong.chordOverrides && targetSong.chordOverrides[normName]) {
@@ -383,12 +400,12 @@ window.GC = window.GC || {};
             store.deleteSongChordOverride(targetSong, normName);
           }
           closeModal();
-          toast(normName + " の上書きを解除しました");
+          (opts.skipPersist ? toast : savedToast)(normName + " の上書きを解除しました");
           if (onSaved) onSaved(normName);
         }
       });
     }
-    footer.push({ label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal });
+    footer.push({ label: "キャンセル", cls: "btn-ghost btn-sm", onClick: requestCloseModal });
     footer.push({
       label: "保存する",
       cls: "btn-primary btn-sm",
@@ -398,21 +415,23 @@ window.GC = window.GC || {};
         var def = { frets: draft.frets.slice(), baseFret: draft.baseFret, label: draft.label.trim() };
         if (draft.barre) def.barre = draft.barre;
         handled = true;
+        var persisted = true;
         if (draft.saveTarget === "song" && opts.skipPersist && targetSong) {
+          persisted = false;
           if (!targetSong.chordOverrides) targetSong.chordOverrides = {};
           targetSong.chordOverrides[name] = u.deepClone(def);
         } else {
           store.saveCustomChord(name, def, draft.saveTarget === "song" ? targetSong : null);
         }
         closeModal();
-        toast(name + " を保存しました");
+        (persisted ? savedToast : toast)(name + " を保存しました");
         if (onSaved) onSaved(name);
       }
     });
 
     openModal("コード押さえ方登録・編集", wrap, footer, "modal-md", function () {
       if (!handled && opts.onCancel) opts.onCancel();
-    });
+    }, function () { return JSON.stringify(draft) !== initialDraft; });
   }
 
   function openChordDictManager(onUpdated) {
@@ -516,6 +535,7 @@ window.GC = window.GC || {};
     var popupEscBound = false;
     var lastFilled = null; // { secId, mIdx, hIdx, ts }
     var wrap = document.createElement("div");
+    var initialSong = null; // 未保存の変更を判定するための開いた時点の内容
 
     var QUALS = [
       { q: "", lbl: "maj" }, { q: "m", lbl: "m" }, { q: "7", lbl: "7" },
@@ -1461,11 +1481,12 @@ window.GC = window.GC || {};
 
     function showEditorModal() {
       render();
+      if (initialSong === null) initialSong = JSON.stringify(song);
       openModal(
         isNew ? "新規曲を作成（コード入力）" : "曲設定・コード編集",
         wrap,
         [
-          { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+          { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: requestCloseModal },
           {
             label: isNew ? "作成して開く" : "変更を保存",
             cls: "btn-primary btn-sm",
@@ -1474,7 +1495,7 @@ window.GC = window.GC || {};
               if (!isNew && origSong) store.pushUndo(origSong);
               store.upsertSong(song);
               closeModal();
-              toast(isNew ? "曲を作成しました" : "保存しました");
+              savedToast(isNew ? "曲を作成しました" : "保存しました");
               if (onSaved) onSaved(song);
             }
           }
@@ -1482,7 +1503,8 @@ window.GC = window.GC || {};
         "modal-xl",
         function () {
           if (!temporarilyLeavingEditor) destroyChordPopup();
-        }
+        },
+        function () { return JSON.stringify(song) !== initialSong; }
       );
       if (reopenPopupAfterChordModal) {
         reopenPopupAfterChordModal = false;
@@ -1501,6 +1523,7 @@ window.GC = window.GC || {};
     var sec = song.sections[secIdx] || song.sections[0];
     var meas = sec.measures[mIdx] || sec.measures[0];
     var draft = meas.stroke.slice();
+    var initialDraft = JSON.stringify(draft);
     var draft2 = null; // initialized when 2-bar mode enabled or 2-bar preset loaded
     var twoBarEnabled = false;
     var activeBar = 1; // 1 | 2
@@ -1751,7 +1774,7 @@ window.GC = window.GC || {};
               editingPresetId = null;
               presetNameDraft = "";
             }
-            toast("マイプリセットを削除しました");
+            savedToast("マイプリセットを削除しました");
             render();
           });
         });
@@ -1794,7 +1817,7 @@ window.GC = window.GC || {};
             if (updated) {
               editingPresetId = updated.id;
               presetNameDraft = updated.name;
-              toast("「" + updated.name + "」を上書き保存しました");
+              savedToast("「" + updated.name + "」を上書き保存しました");
             }
             render();
           });
@@ -1824,7 +1847,7 @@ window.GC = window.GC || {};
             if (updated) {
               editingPresetId = updated.id;
               presetNameDraft = updated.name;
-              toast("「" + updated.name + "」を上書き保存しました");
+              savedToast("「" + updated.name + "」を上書き保存しました");
             }
             render();
           });
@@ -1833,7 +1856,7 @@ window.GC = window.GC || {};
         var created = store.addCustomPreset(nm, draft.length, draft, pat2, res2);
         editingPresetId = created.id;
         presetNameDraft = created.name;
-        toast("「" + created.name + "」を保存しました");
+        savedToast("「" + created.name + "」を保存しました");
         render();
       });
 
@@ -1859,7 +1882,7 @@ window.GC = window.GC || {};
     render();
 
     openModal("ストローク編集", wrap, [
-      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: requestCloseModal },
       {
         label: "適用する",
         cls: "btn-primary btn-sm",
@@ -1901,7 +1924,9 @@ window.GC = window.GC || {};
           if (onSaved) onSaved();
         }
       }
-    ], "modal-md");
+    ], "modal-md", null, function () {
+      return twoBarEnabled || JSON.stringify(draft) !== initialDraft;
+    });
   }
 
   // =====================================================================
@@ -1956,6 +1981,11 @@ window.GC = window.GC || {};
     var leftPane = wrap.querySelector("#le-left");
     var rightPane = wrap.querySelector("#le-right");
     var hintEl = wrap.querySelector("#le-rule-hint");
+
+    function snapshotLyrics() {
+      return JSON.stringify([draftMode, items.map(function (it) { return it.raw; })]);
+    }
+    var initialLyrics = snapshotLyrics();
 
     function updateModeToolbarUI() {
       wrap.querySelectorAll("[data-le-mode]").forEach(function (btn) {
@@ -2201,7 +2231,7 @@ window.GC = window.GC || {};
     highlightActive(false);
 
     openModal("歌詞入力＆ライブプレビュー", wrap, [
-      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal },
+      { label: "キャンセル", cls: "btn-ghost btn-sm", onClick: requestCloseModal },
       {
         label: "歌詞を保存",
         cls: "btn-primary btn-sm",
@@ -2214,11 +2244,11 @@ window.GC = window.GC || {};
           });
           if (!opts.skipPersist) store.upsertSong(song);
           closeModal();
-          toast(opts.skipPersist ? "歌詞を反映しました（最後に曲の保存を押してください）" : "歌詞を保存しました");
+          (opts.skipPersist ? toast : savedToast)(opts.skipPersist ? "歌詞を反映しました（最後に曲の保存を押してください）" : "歌詞を保存しました");
           if (onSaved) onSaved();
         }
       }
-    ], "modal-xl", opts.onClose || null);
+    ], "modal-xl", opts.onClose || null, function () { return snapshotLyrics() !== initialLyrics; });
 
     window.setTimeout(function () {
       var targetInput = wrap.querySelector('#lri_' + activeIdx + ' input');
@@ -2490,7 +2520,7 @@ window.GC = window.GC || {};
         openMeasureDetail(song, secIdx, mIdx, onChange, onPlayFromHere);
       }
     });
-    footer.push({ label: "キャンセル", cls: "btn-ghost btn-sm", onClick: closeModal });
+    footer.push({ label: "キャンセル", cls: "btn-ghost btn-sm", onClick: requestCloseModal });
 
     var title = (sec.name || ("Sec" + (secIdx + 1))) + " " + (mIdx + 1) + "小節目" +
       (meas.chords.length === 2 ? (hIdx === 0 ? "（前半）" : "（後半）") : "") + "のコード変更";
@@ -2499,8 +2529,10 @@ window.GC = window.GC || {};
 
   window.GC.editor = {
     toast: toast,
+    savedToast: savedToast,
     openModal: openModal,
     closeModal: closeModal,
+    requestCloseModal: requestCloseModal,
     confirmDialog: confirmDialog,
     openChordModal: openChordModal,
     openChordDictManager: openChordDictManager,

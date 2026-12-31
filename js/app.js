@@ -58,8 +58,50 @@ window.GC = window.GC || {};
     return list;
   }
 
+  // ===== Memo Auto Save =====
+  var memoTimer = null;
+  function scheduleMemoSave() {
+    window.clearTimeout(memoTimer);
+    memoTimer = window.setTimeout(flushMemo, 350);
+  }
+  // 待機中のメモ保存があれば、すぐに保存する
+  function flushMemo() {
+    if (memoTimer === null) return;
+    window.clearTimeout(memoTimer);
+    memoTimer = null;
+    if (activeSong) store.upsertSong(activeSong);
+  }
+
+  // ===== Save Error Notice =====
+  var saveErrorPending = false;
+  var saveErrorIsFirst = false;
+  // 1回目は確認画面でバックアップを促し、以降は短い通知だけ出す
+  function handleSaveError(isFirst) {
+    saveErrorIsFirst = saveErrorIsFirst || isFirst;
+    if (saveErrorPending) return;
+    saveErrorPending = true;
+    window.setTimeout(function () {
+      var first = saveErrorIsFirst;
+      saveErrorPending = false;
+      saveErrorIsFirst = false;
+      if (!first) {
+        ed.toast("⚠ 端末に保存できていません");
+        return;
+      }
+      ed.confirmDialog(
+        "保存できませんでした",
+        "端末の保存容量が不足しているか、保存が許可されていません。\nこのままアプリを閉じると、今回の変更は失われます。\n全曲をJSONファイルとしてバックアップしますか？",
+        "全曲JSON保存",
+        "btn-primary"
+      ).then(function (ok) {
+        if (ok) $("btn-export-all").click();
+      });
+    }, 0);
+  }
+
   // ===== View Switching =====
   function showHome() {
+    flushMemo();
     player.pause();
     activeSong = null;
     $("view-practice").classList.remove("active");
@@ -195,7 +237,7 @@ window.GC = window.GC || {};
           ed.openSongEditor(s, false, function () { renderHome(); });
         } else if (act === "dup") {
           store.duplicateSong(s.id);
-          ed.toast("複製しました");
+          ed.savedToast("複製しました");
           renderHome();
         } else if (act === "exp") {
           var data = store.exportSongJSON(s.id);
@@ -205,7 +247,7 @@ window.GC = window.GC || {};
           ed.confirmDialog("曲を削除", "「" + s.title + "」を削除しますか？\nこの操作は取り消せません。", "削除", "btn-danger").then(function (ok) {
             if (!ok) return;
             store.deleteSong(s.id);
-            ed.toast("削除しました");
+            ed.savedToast("削除しました");
             renderHome();
           });
         }
@@ -777,7 +819,7 @@ window.GC = window.GC || {};
         syncPlayerSettings(activeSong);
         ed.closeModal();
         renderPracticeView();
-        ed.toast("この曲のメトロノーム設定を保存しました");
+        ed.savedToast("この曲のメトロノーム設定を保存しました");
       }}
     ], "modal-sm", function () {
       syncPlayerSettings(activeSong);
@@ -810,7 +852,7 @@ window.GC = window.GC || {};
         var mode = modeEl ? modeEl.value : "merge";
         try {
           var res = store.importJSON(parsed, mode);
-          ed.toast(mode === "overwrite" ? ("上書きしました（" + res.total + "曲）") : ("追加 " + res.added + " / 更新 " + res.updated));
+          ed.savedToast(mode === "overwrite" ? ("上書きしました（" + res.total + "曲）") : ("追加 " + res.added + " / 更新 " + res.updated));
           renderHome();
         } catch (err) {
           ed.toast("読込エラー: " + err.message);
@@ -945,14 +987,15 @@ window.GC = window.GC || {};
       $("memo-panel").hidden = true;
       $("btn-toggle-memo").classList.remove("active");
     });
-    var memoTimer = null;
     $("song-memo-input").addEventListener("input", function (e) {
       if (!activeSong) return;
       activeSong.memo = e.target.value;
-      window.clearTimeout(memoTimer);
-      memoTimer = window.setTimeout(function () {
-        store.upsertSong(activeSong);
-      }, 350);
+      scheduleMemoSave();
+    });
+    // アプリを閉じる・切り替えるときも、待機中のメモを保存する
+    window.addEventListener("pagehide", flushMemo);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") flushMemo();
     });
 
     // HUD controls
@@ -1027,9 +1070,9 @@ window.GC = window.GC || {};
     });
 
     // Modal backdrop close
-    $("btn-modal-close").addEventListener("click", ed.closeModal);
+    $("btn-modal-close").addEventListener("click", ed.requestCloseModal);
     $("modal-backdrop").addEventListener("click", function (e) {
-      if (e.target === $("modal-backdrop")) ed.closeModal();
+      if (e.target === $("modal-backdrop")) ed.requestCloseModal();
     });
 
     // Keyboard shortcuts (PC)
@@ -1038,7 +1081,7 @@ window.GC = window.GC || {};
         if (!$("confirm-backdrop").hidden) {
           $("btn-confirm-cancel").click();
         } else if (!$("modal-backdrop").hidden) {
-          ed.closeModal();
+          ed.requestCloseModal();
         }
         return;
       }
@@ -1053,6 +1096,7 @@ window.GC = window.GC || {};
   }
 
   function boot() {
+    store.setSaveErrorHandler(handleSaveError);
     store.init();
     bindEvents();
     renderHome();
