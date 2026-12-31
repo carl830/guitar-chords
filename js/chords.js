@@ -45,9 +45,9 @@ window.GC_DEFAULT_CHORDS = {
   "G#7": { frets: [4, 6, 4, 5, 4, 4], baseFret: 4, barre: { fret: 4, fromString: 6, toString: 1 } },
   "A7":  { frets: [-1, 0, 2, 0, 2, 0], baseFret: 1 },
   "A#7": { frets: [-1, 1, 3, 1, 3, 1], baseFret: 1, barre: { fret: 1, fromString: 5, toString: 1 } },
-  "B7":  { frets: [-1, -1, 1, 2, 0, 2], baseFret: 1, label: "簡単形(4弦〜)", alts: [
+  "B7":  { frets: [-1, 2, 1, 2, 0, 2], baseFret: 1, label: "通常形", alts: [
     { frets: [-1, 2, 1, 2, 0, -1], baseFret: 1, label: "簡単形(1弦ミュート)" },
-    { frets: [-1, 2, 1, 2, 0, 2], baseFret: 1, label: "通常形" }
+    { frets: [-1, -1, 1, 2, 0, 2], baseFret: 1, label: "簡単形(4弦〜)" }
   ]},
 
   // ===== Major 7th =====
